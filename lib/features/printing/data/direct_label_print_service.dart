@@ -86,8 +86,14 @@ class DirectLabelPrintService {
           labels: records
               .map(
                 (CatalogueRecord record) => PrintLabelData(
-                  primaryText: _fieldValue(record, primaryFieldKey),
-                  secondaryText: _fieldValue(record, secondaryFieldKey),
+                  primaryText: _fieldValue(
+                    record,
+                    layout.isProductTextOnly ? 'item_name' : primaryFieldKey,
+                  ),
+                  secondaryText: _fieldValue(
+                    record,
+                    layout.isProductTextOnly ? 'price' : secondaryFieldKey,
+                  ),
                   barcodeValue: record.barcodeValue,
                   copies: recordCopies[record.id] ?? 1,
                   expiryDate: _fieldValue(record, 'expiry_date'),
@@ -98,6 +104,8 @@ class DirectLabelPrintService {
           labelWidthMm: layout.widthMm,
           labelHeightMm: layout.heightMm,
           isPriceLabel: layout.isPriceLabel,
+          isProductTextOnly: layout.isProductTextOnly,
+          productPricePerKg: layout.productPricePerKg,
           secondaryFieldIsPrice: secondaryFieldKey == 'price',
         ),
       );

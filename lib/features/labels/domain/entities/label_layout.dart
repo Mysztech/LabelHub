@@ -25,12 +25,28 @@ class LabelLayout {
   final double barcodeHeightMm;
   final bool isPriceLabel;
 
+  bool get isProductTextOnly =>
+      id == 'product-label-40x30' || id == 'product-label-no-kg-40x30';
+
+  bool get productPricePerKg => id != 'product-label-no-kg-40x30';
+
   double get aspectRatio => widthMm / heightMm;
 }
 
 const productLabelLayout = LabelLayout(
   id: 'product-label-40x30',
   name: 'Product label',
+  widthMm: 40,
+  heightMm: 30,
+  horizontalPaddingMm: 3,
+  verticalPaddingMm: 3,
+  barcodeWidthMm: 34,
+  barcodeHeightMm: 6.5,
+);
+
+const productLabelWithoutKgLayout = LabelLayout(
+  id: 'product-label-no-kg-40x30',
+  name: 'Product label without kg',
   widthMm: 40,
   heightMm: 30,
   horizontalPaddingMm: 3,
@@ -75,6 +91,7 @@ const priceLabelLayout = LabelLayout(
 
 const productLabelLayouts = <LabelLayout>[
   productLabelLayout,
+  productLabelWithoutKgLayout,
   wideProductLabelLayout,
   compactProductLabelLayout,
   priceLabelLayout,

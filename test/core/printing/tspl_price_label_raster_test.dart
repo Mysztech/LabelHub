@@ -75,6 +75,90 @@ void main() {
     expect(wire, contains('TEXT 24,180,"1",0,1,1,"RCV:2026-11-26"'));
   });
 
+  testWidgets('product names are left aligned and prices centered', (
+    tester,
+  ) async {
+    const request = PrintRequest(
+      recordIds: ['a'],
+      labelWidthMm: 40,
+      labelHeightMm: 30,
+      isProductTextOnly: true,
+      labels: [
+        PrintLabelData(
+          primaryText: 'SUPERLONGPRODUCTNAMEWITHOUTSPACES AND FRESH CHICKEN',
+          secondaryText: '12.50',
+          barcodeValue: '',
+          copies: 1,
+        ),
+      ],
+    );
+    final bytes = (await tester.runAsync(
+      () => const TsplLabelCommandEncoder().encodeForPrinter(request),
+    ))!;
+    final wire = String.fromCharCodes(bytes);
+    final headers = RegExp(
+      r'BITMAP 0,(\d+),40,(\d+),0,',
+    ).allMatches(wire).toList();
+    expect(headers.length, greaterThan(2));
+    for (final header in headers) {
+      final top = int.parse(header.group(1)!);
+      final height = int.parse(header.group(2)!);
+      expect(top + height, lessThanOrEqualTo(240));
+      final bounds = _blackBoundsForHeight(bytes, header.end, height);
+      expect(bounds.$2, greaterThan(bounds.$1));
+      if (header == headers.last) {
+        expect((bounds.$1 + bounds.$2) / 2, closeTo(160, 8));
+      } else {
+        expect(bounds.$1, inInclusiveRange(20, 30));
+      }
+      expect(bounds.$2, lessThan(300));
+    }
+  });
+
+  testWidgets('short product names are enlarged while long names fit', (
+    tester,
+  ) async {
+    for (final name in [
+      'Ayam',
+      'Mangga Emas',
+      'Keropok Keping Pack (1kg)',
+      'MIGHTY WHITE MUFFIN CHOCO CHIPS 70G',
+    ]) {
+      final request = PrintRequest(
+        recordIds: const ['a'],
+        labelWidthMm: 40,
+        labelHeightMm: 30,
+        isProductTextOnly: true,
+        labels: [
+          PrintLabelData(
+            primaryText: name,
+            secondaryText: '15.00',
+            barcodeValue: '',
+            copies: 1,
+          ),
+        ],
+      );
+      final bytes = (await tester.runAsync(
+        () => const TsplLabelCommandEncoder().encodeForPrinter(request),
+      ))!;
+      final headers = RegExp(
+        r'BITMAP 0,(\d+),40,(\d+),0,',
+      ).allMatches(String.fromCharCodes(bytes)).toList();
+      expect(headers.length, greaterThanOrEqualTo(2));
+      for (final line in headers.take(headers.length - 1)) {
+        expect(int.parse(line.group(2)!), name.length <= 8 ? 48 : 32);
+      }
+      expect(int.parse(headers.last.group(2)!), 48);
+      final previous = headers[headers.length - 2];
+      expect(
+        int.parse(headers.last.group(1)!) -
+            int.parse(previous.group(1)!) -
+            int.parse(previous.group(2)!),
+        greaterThanOrEqualTo(8),
+      );
+    }
+  });
+
   test('leaves product-label commands unchanged', () async {
     const request = PrintRequest(
       recordIds: <String>['a'],
@@ -94,10 +178,13 @@ void main() {
   });
 }
 
-(int, int) _blackBounds(Uint8List bytes, int start) {
+(int, int) _blackBounds(Uint8List bytes, int start) =>
+    _blackBoundsForHeight(bytes, start, 48);
+
+(int, int) _blackBoundsForHeight(Uint8List bytes, int start, int height) {
   var left = 320;
   var right = -1;
-  for (var y = 0; y < 48; y++) {
+  for (var y = 0; y < height; y++) {
     for (var x = 0; x < 320; x++) {
       if (bytes[start + y * 40 + x ~/ 8] & (128 >> (x % 8)) == 0) {
         if (x < left) left = x;

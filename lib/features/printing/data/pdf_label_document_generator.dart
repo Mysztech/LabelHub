@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../../core/utilities/label_units.dart';
+import '../../../core/utilities/text_utils.dart';
 import '../../labels/data/barcode_preview_service.dart';
 import '../../labels/domain/entities/barcode_request.dart';
 import '../../labels/domain/entities/label_layout.dart';
@@ -41,7 +42,7 @@ class PdfLabelDocumentGenerator {
       marginAll: 0,
     );
     for (final record in records) {
-      _validateBarcode(record, layout);
+      if (!layout.isProductTextOnly) _validateBarcode(record, layout);
       for (var copy = 0; copy < copies; copy++) {
         document.addPage(
           pw.Page(
@@ -83,6 +84,91 @@ class PdfLabelDocumentGenerator {
     required String primaryFieldKey,
     required String secondaryFieldKey,
   }) {
+    if (layout.isProductTextOnly) {
+      final name = TextUtils.wrapLines(_valueFor(record, 'item_name'), 22);
+      if (name.length > 4) {
+        throw const PdfLabelDocumentException(
+          'Product name is too long to fit on this label.',
+        );
+      }
+      final price = TextUtils.productPrice(
+        _valueFor(record, 'price'),
+        perKg: layout.productPricePerKg,
+      );
+      final unit = RegExp(
+        r'(?:/\s*)?kg$',
+        caseSensitive: false,
+      ).firstMatch(price);
+      return pw.Padding(
+        padding: pw.EdgeInsets.fromLTRB(
+          LabelUnits.mmToPoints(3),
+          LabelUnits.mmToPoints(3),
+          LabelUnits.mmToPoints(3),
+          LabelUnits.mmToPoints(8),
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.SizedBox(
+              width: LabelUnits.mmToPoints(34),
+              height: LabelUnits.mmToPoints(13),
+              child: pw.FittedBox(
+                fit: pw.BoxFit.scaleDown,
+                alignment: pw.Alignment.topLeft,
+                child: pw.Text(
+                  name.join('\n'),
+                  textAlign: pw.TextAlign.left,
+                  style: pw.TextStyle(
+                    fontSize: LabelUnits.mmToPoints(
+                      name.length == 1 && name.first.length <= 8 ? 6 : 4,
+                    ),
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+            pw.Transform.translate(
+              offset: PdfPoint(
+                0,
+                LabelUnits.mmToPoints(
+                  name.length == 1 && name.first.length <= 8 ? 3 : 0,
+                ),
+              ),
+              child: pw.Container(
+                width: LabelUnits.mmToPoints(34),
+                child: pw.FittedBox(
+                  fit: pw.BoxFit.scaleDown,
+                  alignment: pw.Alignment.center,
+                  child: pw.RichText(
+                    text: pw.TextSpan(
+                      children: [
+                        pw.TextSpan(
+                          text: unit == null
+                              ? price
+                              : price.substring(0, unit.start),
+                          style: pw.TextStyle(
+                            fontSize: LabelUnits.mmToPoints(6),
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                        if (unit != null)
+                          pw.TextSpan(
+                            text: price.substring(unit.start),
+                            style: pw.TextStyle(
+                              fontSize: LabelUnits.mmToPoints(3.8),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final horizontalPadding = LabelUnits.mmToPoints(layout.horizontalPaddingMm);
     final verticalPadding = LabelUnits.mmToPoints(layout.verticalPaddingMm);
     final barcodeWidth = LabelUnits.mmToPoints(layout.barcodeWidthMm);

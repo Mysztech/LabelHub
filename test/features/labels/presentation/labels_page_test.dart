@@ -32,6 +32,11 @@ void main() {
   testWidgets('configures a generic label preview before choosing products', (
     WidgetTester tester,
   ) async {
+    await LabelPrintSettingsRepository(database).save((
+      layout: wideProductLabelLayout,
+      primaryFieldKey: 'item_name',
+      secondaryFieldKey: 'price',
+    ));
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -74,6 +79,99 @@ void main() {
 
     expect(find.text('No second line'), findsOneWidget);
     expect(find.text('Choose products to print'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('product label preview left aligns name and centers price', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWith((ref) async => database)],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(body: LabelsPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final name = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('label-preview-primary')),
+    );
+    final price = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('label-preview-secondary')),
+    );
+    expect(name.textAlign, TextAlign.left);
+    expect(price.textAlign, TextAlign.center);
+    expect(price.textSpan!.toPlainText(), 'Price /KG');
+    expect(name.data, 'Item');
+    final nameRect = tester.getRect(
+      find.byKey(const ValueKey<String>('label-preview-primary')),
+    );
+    final priceRect = tester.getRect(
+      find.byKey(const ValueKey<String>('label-preview-secondary')),
+    );
+    expect(priceRect.top - nameRect.bottom, greaterThan(25));
+    expect(
+      priceRect.center.dx,
+      closeTo(
+        tester
+            .getRect(
+              find.byKey(const ValueKey<String>('label-preview-price-area')),
+            )
+            .center
+            .dx,
+        1,
+      ),
+    );
+    expect(find.text('DEMO-123456'), findsNothing);
+    expect(find.text('EXP:2027-12-31'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('product label without kg shows a unit-free preview', (
+    tester,
+  ) async {
+    await LabelPrintSettingsRepository(database).save((
+      layout: productLabelWithoutKgLayout,
+      primaryFieldKey: 'item_name',
+      secondaryFieldKey: 'price',
+    ));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWith((ref) async => database)],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(body: LabelsPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final price = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('label-preview-secondary')),
+    );
+    expect(price.textSpan!.toPlainText(), 'Price');
+    expect(price.textAlign, TextAlign.center);
+    expect(
+      tester
+          .getRect(
+            find.byKey(const ValueKey<String>('label-preview-secondary')),
+          )
+          .center
+          .dx,
+      closeTo(
+        tester
+            .getRect(
+              find.byKey(const ValueKey<String>('label-preview-price-area')),
+            )
+            .center
+            .dx,
+        1,
+      ),
+    );
+    expect(find.text('DEMO-123456'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

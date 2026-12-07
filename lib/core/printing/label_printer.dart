@@ -43,6 +43,8 @@ class PrintRequest {
     required this.labelWidthMm,
     required this.labelHeightMm,
     this.isPriceLabel = false,
+    this.isProductTextOnly = false,
+    this.productPricePerKg = true,
     this.secondaryFieldIsPrice = true,
   });
 
@@ -51,6 +53,8 @@ class PrintRequest {
   final double labelWidthMm;
   final double labelHeightMm;
   final bool isPriceLabel;
+  final bool isProductTextOnly;
+  final bool productPricePerKg;
   final bool secondaryFieldIsPrice;
 }
 

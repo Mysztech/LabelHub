@@ -201,8 +201,10 @@ class _LabelLayoutSummary extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'Fixed layout with configurable product-field bindings.',
+                  Text(
+                    layout.isProductTextOnly
+                        ? 'Product name on the left and price centered, without a barcode.'
+                        : 'Fixed layout with configurable product-field bindings.',
                   ),
                 ],
               ),
@@ -238,12 +240,13 @@ class _LabelPreviewPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        _FieldBindingCard(
-          primaryFieldKey: primaryFieldKey,
-          secondaryFieldKey: secondaryFieldKey,
-          onPrimaryFieldChanged: onPrimaryFieldChanged,
-          onSecondaryFieldChanged: onSecondaryFieldChanged,
-        ),
+        if (!layout.isProductTextOnly)
+          _FieldBindingCard(
+            primaryFieldKey: primaryFieldKey,
+            secondaryFieldKey: secondaryFieldKey,
+            onPrimaryFieldChanged: onPrimaryFieldChanged,
+            onSecondaryFieldChanged: onSecondaryFieldChanged,
+          ),
         const SizedBox(height: 16),
         Card(
           child: Padding(
@@ -271,9 +274,13 @@ class _LabelPreviewPanel extends StatelessWidget {
                       aspectRatio: layout.aspectRatio,
                       child: _LabelPreviewSurface(
                         layout: layout,
-                        primaryText: _fieldDisplayName(primaryFieldKey),
-                        secondaryText:
-                            layout.isPriceLabel && secondaryFieldKey == 'price'
+                        primaryText: layout.isProductTextOnly
+                            ? 'Item'
+                            : _fieldDisplayName(primaryFieldKey),
+                        secondaryText: layout.isProductTextOnly
+                            ? (layout.productPricePerKg ? 'Price /KG' : 'Price')
+                            : layout.isPriceLabel &&
+                                  secondaryFieldKey == 'price'
                             ? 'RM 8.00'
                             : _fieldDisplayName(secondaryFieldKey),
                         barcodeValue: 'DEMO-123456',
@@ -462,6 +469,75 @@ class _LabelPreviewSurface extends StatelessWidget {
         final barcodeWidth = layout.barcodeWidthMm * pixelsPerMm;
         final barcodeHeight = layout.barcodeHeightMm * pixelsPerMm;
         final barcodeTop = (layout.isPriceLabel ? 14.5 : 9) * pixelsPerMm;
+        if (layout.isProductTextOnly) {
+          final previewFontSize =
+              (primaryText.trim().length <= 8 ? 6 : 4) * pixelsPerMm;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: AppTheme.border),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                horizontalPadding,
+                horizontalPadding,
+                horizontalPadding + 5 * pixelsPerMm,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    primaryText,
+                    key: const ValueKey<String>('label-preview-primary'),
+                    textAlign: TextAlign.left,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: previewFontSize,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.navy,
+                    ),
+                  ),
+                  Align(
+                    key: const ValueKey<String>('label-preview-price-area'),
+                    alignment: Alignment.center,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: layout.productPricePerKg
+                                  ? 'Price '
+                                  : 'Price',
+                              style: TextStyle(
+                                fontSize: 5 * pixelsPerMm,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            if (layout.productPricePerKg)
+                              TextSpan(
+                                text: '/KG',
+                                style: TextStyle(
+                                  fontSize: 3 * pixelsPerMm,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
+                        ),
+                        key: const ValueKey<String>('label-preview-secondary'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppTheme.navy),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
         return DecoratedBox(
           decoration: BoxDecoration(
             color: Colors.white,

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:barcode/barcode.dart';
 
+import '../utilities/text_utils.dart';
 import 'label_printer.dart';
 
 /// Produces native TSPL commands for a 203-DPI product label.
@@ -13,7 +14,7 @@ class TsplLabelCommandEncoder {
 
   Future<Uint8List> encodeForPrinter(PrintRequest request) async {
     final encoded = encode(request);
-    if (!request.isPriceLabel) return encoded;
+    if (!request.isPriceLabel && !request.isProductTextOnly) return encoded;
 
     final lines = String.fromCharCodes(encoded).split('\r\n');
     final textPattern = RegExp(
@@ -49,12 +50,14 @@ class TsplLabelCommandEncoder {
       };
       final height = fontHeight * int.parse(match[5]!);
       final centered = priceLines.contains(i);
-      final key = '$height:$centered:$text';
+      final mixedPrice = request.isProductTextOnly && priceLines.contains(i);
+      final key = '$height:$centered:$mixedPrice:$text';
       final bitmap = cache[key] ??= await _textBitmap(
         text,
         widthDots,
         height,
         centered,
+        mixedPrice: mixedPrice,
       );
       final widthBytes = (widthDots + 7) ~/ 8;
       output.add('BITMAP 0,${match[2]},$widthBytes,$height,0,'.codeUnits);
@@ -68,22 +71,33 @@ class TsplLabelCommandEncoder {
     String text,
     int width,
     int height,
-    bool centered,
-  ) async {
-    final paragraph =
-        (ui.ParagraphBuilder(
-                ui.ParagraphStyle(
-                  textDirection: ui.TextDirection.ltr,
-                  fontSize: height * .85,
-                  fontWeight: ui.FontWeight.bold,
-                  height: 1,
-                  maxLines: 1,
-                ),
-              )
-              ..pushStyle(ui.TextStyle(color: const ui.Color(0xff000000)))
-              ..addText(text))
-            .build()
-          ..layout(ui.ParagraphConstraints(width: width.toDouble()));
+    bool centered, {
+    bool mixedPrice = false,
+  }) async {
+    final builder = ui.ParagraphBuilder(
+      ui.ParagraphStyle(
+        textDirection: ui.TextDirection.ltr,
+        fontSize: height * .85,
+        fontWeight: ui.FontWeight.bold,
+        height: 1,
+        maxLines: 1,
+      ),
+    )..pushStyle(ui.TextStyle(color: const ui.Color(0xff000000)));
+    final unit = mixedPrice
+        ? RegExp(r'(?:/\s*)?kg$', caseSensitive: false).firstMatch(text)
+        : null;
+    if (unit == null) {
+      builder.addText(text);
+    } else {
+      builder.addText(text.substring(0, unit.start));
+      builder.pushStyle(
+        ui.TextStyle(fontSize: height * .55, fontWeight: ui.FontWeight.w500),
+      );
+      builder.addText(text.substring(unit.start));
+      builder.pop();
+    }
+    final paragraph = builder.build()
+      ..layout(const ui.ParagraphConstraints(width: 100000));
     final textWidth = paragraph.maxIntrinsicWidth;
     final available = (width - 48).toDouble();
     final scale = textWidth > available ? available / textWidth : 1.0;
@@ -129,6 +143,12 @@ class TsplLabelCommandEncoder {
         );
         _writeLine(commands, 'DIRECTION 1');
         _writeLine(commands, 'CLS');
+
+        if (request.isProductTextOnly) {
+          _writeProductTextLabel(commands, label, request);
+          _writeLine(commands, 'PRINT 1,1');
+          continue;
+        }
 
         if (request.isPriceLabel) {
           _writePriceLabel(commands, label, request);
@@ -247,6 +267,66 @@ class TsplLabelCommandEncoder {
         );
       }
     }
+  }
+
+  void _writeProductTextLabel(
+    StringBuffer commands,
+    PrintLabelData label,
+    PrintRequest request,
+  ) {
+    final widthDots = (request.labelWidthMm * 203 / 25.4).round();
+    final heightDots = (request.labelHeightMm * 203 / 25.4).round();
+    final maxDots = widthDots - 48;
+    final price = TextUtils.productPrice(
+      label.secondaryText,
+      perKg: request.productPricePerKg,
+    );
+    if (price.length * 12 > maxDots) {
+      throw const FormatException('Price is too long to fit on this label.');
+    }
+    const priceFont = '5';
+    const priceHeight = 48;
+    const top = 16;
+    const gap = 8;
+    final priceTop = heightDots - 56 - priceHeight;
+    final name = label.primaryText.trim();
+    final candidates = <(String, int, int)>[
+      if (name.length <= maxDots ~/ 32) ('5', 48, 32),
+      ('4', 32, 16),
+      ('3', 24, 12),
+      ('2', 20, 12),
+    ];
+    for (final candidate in candidates) {
+      final limit = maxDots ~/ candidate.$3;
+      if (limit < 1) continue;
+      final lines = _wrapName(name, limit);
+      if (lines.length > 4 ||
+          top + lines.length * candidate.$2 + gap > priceTop) {
+        continue;
+      }
+      for (var i = 0; i < lines.length; i++) {
+        const x = 24;
+        _writeLine(
+          commands,
+          'TEXT $x,${top + i * candidate.$2},"${candidate.$1}",0,1,1,"${_escape(lines[i])}"',
+        );
+      }
+      final priceX = _centerTextX(request.labelWidthMm, price, 32);
+      final adjustedPriceTop = name.length <= 8 && lines.length == 1
+          ? (priceTop - (3 * 203 / 25.4).round()).clamp(
+              top + candidate.$2 + gap,
+              priceTop,
+            )
+          : priceTop;
+      _writeLine(
+        commands,
+        'TEXT $priceX,$adjustedPriceTop,"$priceFont",0,1,1,"${_escape(price)}"',
+      );
+      return;
+    }
+    throw const FormatException(
+      'Product name is too long to fit on this label.',
+    );
   }
 
   void _writePriceLabel(
@@ -380,18 +460,8 @@ class TsplLabelCommandEncoder {
     );
   }
 
-  List<String> _wrapName(String name, int limit) {
-    final lines = <String>[];
-    var remaining = name;
-    while (remaining.length > limit) {
-      final space = remaining.lastIndexOf(' ', limit);
-      final end = space > 0 ? space : limit;
-      lines.add(remaining.substring(0, end));
-      remaining = remaining.substring(end).trimLeft();
-    }
-    lines.add(remaining);
-    return lines;
-  }
+  List<String> _wrapName(String name, int limit) =>
+      TextUtils.wrapLines(name, limit);
 
   void _writeBarcode(
     StringBuffer commands,

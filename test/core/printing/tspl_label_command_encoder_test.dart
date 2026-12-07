@@ -28,6 +28,89 @@ void main() {
     labelHeightMm: 30,
   );
 
+  test('product text label left aligns name and centers raised price', () {
+    const textRequest = PrintRequest(
+      recordIds: ['record-1'],
+      labelWidthMm: 40,
+      labelHeightMm: 30,
+      isProductTextOnly: true,
+      labels: [
+        PrintLabelData(
+          primaryText: 'Milk',
+          secondaryText: '29.90',
+          barcodeValue: 'ITEM-1001',
+          expiryDate: '2027-12-31',
+          copies: 1,
+        ),
+      ],
+    );
+    final commands = String.fromCharCodes(encoder.encode(textRequest));
+    expect(commands, contains('SIZE 40 mm,30 mm'));
+    expect(commands, contains('TEXT 24,16,"5",0,1,1,"Milk"'));
+    expect(commands, contains('TEXT 0,112,"5",0,1,1,"RM 29.90 /KG"'));
+    expect(commands, isNot(contains('BARCODE')));
+    expect(commands, isNot(contains('ITEM-1001')));
+    expect(commands, isNot(contains('2027-12-31')));
+  });
+
+  test('product label without kg omits an existing unit', () {
+    const request = PrintRequest(
+      recordIds: ['record-1'],
+      labelWidthMm: 40,
+      labelHeightMm: 30,
+      isProductTextOnly: true,
+      productPricePerKg: false,
+      labels: [
+        PrintLabelData(
+          primaryText: 'Milk',
+          secondaryText: '12.50 /kg',
+          barcodeValue: '',
+          copies: 1,
+        ),
+      ],
+    );
+    final commands = String.fromCharCodes(encoder.encode(request));
+    expect(commands, contains('TEXT 32,112,"5",0,1,1,"RM 12.50"'));
+    expect(commands, isNot(contains('/kg')));
+  });
+
+  test('wraps a long product name without losing text', () {
+    const name = 'SUPERLONGPRODUCTNAMEWITHOUTSPACES AND FRESH CHICKEN';
+    const request = PrintRequest(
+      recordIds: ['record-1'],
+      labelWidthMm: 40,
+      labelHeightMm: 30,
+      isProductTextOnly: true,
+      labels: [
+        PrintLabelData(
+          primaryText: name,
+          secondaryText: '12.50',
+          barcodeValue: '',
+          copies: 1,
+        ),
+      ],
+    );
+    final commands = String.fromCharCodes(encoder.encode(request));
+    final textLines = RegExp(
+      r'TEXT (\d+),(\d+),"([2-5])",0,1,1,"([^"]*)"',
+    ).allMatches(commands).toList();
+    expect(textLines.length, greaterThan(2));
+    expect(textLines.last.group(4), 'RM 12.50 /KG');
+    expect(textLines.last.group(2), '136');
+    expect(
+      textLines
+          .take(textLines.length - 1)
+          .map((m) => m.group(4))
+          .join()
+          .replaceAll(' ', ''),
+      name.replaceAll(' ', ''),
+    );
+    for (final line in textLines.take(textLines.length - 1)) {
+      expect(int.parse(line.group(2)!), lessThan(240));
+    }
+    expect(commands, isNot(contains('BARCODE')));
+  });
+
   test('encodes a 40 by 30 mm label with native text and barcode commands', () {
     final commands = String.fromCharCodes(encoder.encode(request()));
 

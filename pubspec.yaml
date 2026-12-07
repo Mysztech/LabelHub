@@ -2,7 +2,7 @@ name: labelhub
 description: "Offline barcode-label import, design and printing application."
 publish_to: 'none'
 
-version: 1.3.3
+version: 1.3.4
 
 environment:
   sdk: ^3.9.2
