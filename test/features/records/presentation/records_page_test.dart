@@ -140,6 +140,56 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('refreshes the record list immediately after saving edits', (
+    WidgetTester tester,
+  ) async {
+    final router = GoRouter(
+      initialLocation: '/records',
+      routes: [
+        GoRoute(
+          path: '/records',
+          builder: (_, _) => const Scaffold(body: RecordsPage()),
+        ),
+        GoRoute(
+          path: '/records/:recordId',
+          builder: (_, state) => Scaffold(
+            body: RecordDetailsPage(
+              recordId: state.pathParameters['recordId']!,
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWith((ref) async => database)],
+        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Blue Hoodie'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Blue Hoodie'));
+    await tester.pumpAndSettle();
+    final expiry = find.widgetWithText(TextFormField, 'Expiry date');
+    await tester.ensureVisible(expiry);
+    await tester.enterText(expiry, '2028-01-31');
+    await tester.ensureVisible(find.text('Save changes'));
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Blue Hoodie'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Expiry: 2028-01-31'), findsOneWidget);
+    expect(find.text('Expiry: 2027-12-31'), findsNothing);
+  });
+
   testWidgets('prints the viewed record directly from its detail page', (
     WidgetTester tester,
   ) async {

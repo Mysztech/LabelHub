@@ -470,8 +470,7 @@ class _LabelPreviewSurface extends StatelessWidget {
         final barcodeHeight = layout.barcodeHeightMm * pixelsPerMm;
         final barcodeTop = (layout.isPriceLabel ? 14.5 : 9) * pixelsPerMm;
         if (layout.isProductTextOnly) {
-          final previewFontSize =
-              (primaryText.trim().length <= 8 ? 6 : 4) * pixelsPerMm;
+          final previewFontSize = 4.2 * pixelsPerMm;
           return DecoratedBox(
             decoration: BoxDecoration(
               color: Colors.white,
@@ -489,15 +488,18 @@ class _LabelPreviewSurface extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    primaryText,
-                    key: const ValueKey<String>('label-preview-primary'),
-                    textAlign: TextAlign.left,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: previewFontSize,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.navy,
+                  Transform.translate(
+                    offset: Offset(0, 3.5 * pixelsPerMm),
+                    child: Text(
+                      primaryText,
+                      key: const ValueKey<String>('label-preview-primary'),
+                      textAlign: TextAlign.left,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: previewFontSize,
+                        fontWeight: FontWeight.w900,
+                        color: AppTheme.navy,
+                      ),
                     ),
                   ),
                   Align(

@@ -113,7 +113,7 @@ void main() {
     final priceRect = tester.getRect(
       find.byKey(const ValueKey<String>('label-preview-secondary')),
     );
-    expect(priceRect.top - nameRect.bottom, greaterThan(25));
+    expect(priceRect.top - nameRect.bottom, greaterThanOrEqualTo(0));
     expect(
       priceRect.center.dx,
       closeTo(

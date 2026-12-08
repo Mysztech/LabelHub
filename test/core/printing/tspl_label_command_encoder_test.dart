@@ -56,8 +56,8 @@ void main() {
     );
     final commands = String.fromCharCodes(encoder.encode(textRequest));
     expect(commands, contains('SIZE 40 mm,30 mm'));
-    expect(commands, contains('TEXT 24,16,"5",0,1,1,"Milk"'));
-    expect(commands, contains('TEXT 0,112,"5",0,1,1,"RM 29.90 /KG"'));
+    expect(commands, contains('TEXT 24,44,"5",0,1,1,"Milk"'));
+    expect(commands, contains('TEXT 0,116,"5",0,1,1,"RM 29.90 /KG"'));
     expect(commands, isNot(contains('BARCODE')));
     expect(commands, isNot(contains('ITEM-1001')));
     expect(commands, isNot(contains('2027-12-31')));
@@ -80,8 +80,34 @@ void main() {
       ],
     );
     final commands = String.fromCharCodes(encoder.encode(request));
-    expect(commands, contains('TEXT 32,112,"5",0,1,1,"RM 12.50"'));
+    expect(commands, contains('TEXT 32,116,"5",0,1,1,"RM 12.50"'));
     expect(commands, isNot(contains('/kg')));
+  });
+
+  test('uses the same font for Betik Kg and Bayam Hijau', () {
+    const request = PrintRequest(
+      recordIds: ['1'],
+      labelWidthMm: 40,
+      labelHeightMm: 30,
+      isProductTextOnly: true,
+      labels: [
+        PrintLabelData(
+          primaryText: 'Betik Kg',
+          secondaryText: '18.90',
+          barcodeValue: '',
+          copies: 1,
+        ),
+        PrintLabelData(
+          primaryText: 'Bayam Hijau',
+          secondaryText: '16.00',
+          barcodeValue: '',
+          copies: 1,
+        ),
+      ],
+    );
+    final commands = String.fromCharCodes(encoder.encode(request));
+    expect(commands, contains('TEXT 24,44,"5",0,1,1,"Betik Kg"'));
+    expect(commands, contains('TEXT 24,44,"5",0,1,1,"Bayam Hijau"'));
   });
 
   test('wraps a long product name without losing text', () {

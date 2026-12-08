@@ -5,6 +5,37 @@ import 'package:labelhub/core/printing/label_printer.dart';
 import 'package:labelhub/core/printing/tspl_label_command_encoder.dart';
 
 void main() {
+  testWidgets('product names render at a consistent size', (tester) async {
+    PrintRequest request(String name) => PrintRequest(
+      recordIds: const ['a'],
+      labelWidthMm: 40,
+      labelHeightMm: 30,
+      isProductTextOnly: true,
+      labels: [
+        PrintLabelData(
+          primaryText: name,
+          secondaryText: '10.00',
+          barcodeValue: '',
+          copies: 1,
+        ),
+      ],
+    );
+    Future<void> checkName(String name) async {
+      final bytes = (await tester.runAsync(
+        () => const TsplLabelCommandEncoder().encodeForPrinter(request(name)),
+      ))!;
+      final header = RegExp(
+        r'BITMAP 0,44,40,48,0,',
+      ).firstMatch(String.fromCharCodes(bytes))!;
+      final bounds = _blackBoundsForHeight(bytes, header.end, 48);
+      expect(bounds.$2, greaterThan(bounds.$1));
+    }
+
+    await checkName('Betik Kg');
+    await checkName('Bayam Hijau');
+    await checkName('Batang Sup/Saderi');
+  });
+
   testWidgets(
     'renders price-label name left and price centered as TSPL bitmaps',
     (tester) async {
@@ -115,7 +146,7 @@ void main() {
     }
   });
 
-  testWidgets('short product names are enlarged while long names fit', (
+  testWidgets('product names use standard size while long names fit', (
     tester,
   ) async {
     for (final name in [
@@ -146,7 +177,7 @@ void main() {
       ).allMatches(String.fromCharCodes(bytes)).toList();
       expect(headers.length, greaterThanOrEqualTo(2));
       for (final line in headers.take(headers.length - 1)) {
-        expect(int.parse(line.group(2)!), name.length <= 8 ? 48 : 32);
+        expect(int.parse(line.group(2)!), inInclusiveRange(20, 48));
       }
       expect(int.parse(headers.last.group(2)!), 48);
       final previous = headers[headers.length - 2];

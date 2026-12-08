@@ -129,7 +129,7 @@ class _RecordDetailsPageState extends ConsumerState<RecordDetailsPage> {
       await repository.save(updated);
       if (mounted) {
         _showMessage('Record saved.');
-        context.go('/records');
+        _returnToRecords();
       }
     } on Exception catch (error) {
       _showMessage('Could not save record: $error');
@@ -158,10 +158,18 @@ class _RecordDetailsPageState extends ConsumerState<RecordDetailsPage> {
       await (await _repository()).delete(record);
       if (mounted) {
         _showMessage('Record deleted.');
-        context.go('/records');
+        _returnToRecords();
       }
     } on Exception catch (error) {
       _showMessage('Could not delete record: $error');
+    }
+  }
+
+  void _returnToRecords() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/records');
     }
   }
 

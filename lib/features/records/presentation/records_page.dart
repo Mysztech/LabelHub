@@ -71,6 +71,13 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
     }
   }
 
+  Future<void> _openRecord(String recordId) async {
+    await context.push('/records/$recordId');
+    if (mounted) {
+      await _loadRecords();
+    }
+  }
+
   List<CatalogueRecord> get _visibleRecords {
     final query = _query.trim().toLowerCase();
     final records = _records.where((CatalogueRecord record) {
@@ -348,7 +355,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
                     record: records[index],
                     isSelected: _selectedRecordIds.contains(records[index].id),
                     onToggle: (bool? _) => _toggleSelection(records[index].id),
-                    onOpen: () => context.push('/records/${records[index].id}'),
+                    onOpen: () => _openRecord(records[index].id),
                   ),
                   if (index < records.length - 1) const SizedBox(height: 12),
                 ],

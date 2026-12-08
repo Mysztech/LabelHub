@@ -105,7 +105,7 @@ class PdfLabelDocumentGenerator {
       return pw.Padding(
         padding: pw.EdgeInsets.fromLTRB(
           LabelUnits.mmToPoints(3),
-          LabelUnits.mmToPoints(3),
+          LabelUnits.mmToPoints(6.5),
           LabelUnits.mmToPoints(3),
           LabelUnits.mmToPoints(8),
         ),
@@ -115,7 +115,7 @@ class PdfLabelDocumentGenerator {
           children: [
             pw.SizedBox(
               width: LabelUnits.mmToPoints(34),
-              height: LabelUnits.mmToPoints(13),
+              height: LabelUnits.mmToPoints(9.5),
               child: pw.FittedBox(
                 fit: pw.BoxFit.scaleDown,
                 alignment: pw.Alignment.topLeft,
@@ -123,9 +123,7 @@ class PdfLabelDocumentGenerator {
                   name.join('\n'),
                   textAlign: pw.TextAlign.left,
                   style: pw.TextStyle(
-                    fontSize: LabelUnits.mmToPoints(
-                      name.length == 1 && name.first.length <= 8 ? 6 : 4,
-                    ),
+                    fontSize: LabelUnits.mmToPoints(4.9),
                     fontWeight: pw.FontWeight.bold,
                   ),
                 ),
@@ -135,7 +133,7 @@ class PdfLabelDocumentGenerator {
               offset: PdfPoint(
                 0,
                 LabelUnits.mmToPoints(
-                  name.length == 1 && name.first.length <= 8 ? 3 : 0,
+                  name.length == 1 && name.first.length <= 10 ? 3 : 0,
                 ),
               ),
               child: pw.Container(

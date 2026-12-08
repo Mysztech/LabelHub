@@ -52,13 +52,15 @@ class TsplLabelCommandEncoder {
       final height = fontHeight * int.parse(match[5]!);
       final centered = priceLines.contains(i);
       final mixedPrice = request.isProductTextOnly && priceLines.contains(i);
-      final key = '$height:$centered:$mixedPrice:$text';
+      final productName = request.isProductTextOnly && !centered;
+      final key = '$height:$centered:$mixedPrice:$productName:$text';
       final bitmap = cache[key] ??= await _textBitmap(
         text,
         widthDots,
         height,
         centered,
         mixedPrice: mixedPrice,
+        productName: productName,
       );
       final widthBytes = (widthDots + 7) ~/ 8;
       output.add('BITMAP 0,${match[2]},$widthBytes,$height,0,'.codeUnits);
@@ -74,12 +76,13 @@ class TsplLabelCommandEncoder {
     int height,
     bool centered, {
     bool mixedPrice = false,
+    bool productName = false,
   }) async {
     final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(
         textDirection: ui.TextDirection.ltr,
-        fontSize: height * .85,
-        fontWeight: ui.FontWeight.bold,
+        fontSize: height * (productName ? (height == 48 ? .72 : .94) : .85),
+        fontWeight: productName ? ui.FontWeight.w900 : ui.FontWeight.bold,
         height: 1,
         maxLines: 1,
       ),
@@ -287,12 +290,12 @@ class TsplLabelCommandEncoder {
     }
     const priceFont = '5';
     const priceHeight = 48;
-    const top = 16;
+    const top = 44;
     const gap = 8;
     final priceTop = heightDots - 56 - priceHeight;
     final name = label.primaryText.trim();
     final candidates = <(String, int, int)>[
-      if (name.length <= maxDots ~/ 32) ('5', 48, 32),
+      ('5', 48, 12),
       ('4', 32, 16),
       ('3', 24, 12),
       ('2', 20, 12),
@@ -313,8 +316,8 @@ class TsplLabelCommandEncoder {
         );
       }
       final priceX = _centerTextX(request.labelWidthMm, price, 32);
-      final adjustedPriceTop = name.length <= 8 && lines.length == 1
-          ? (priceTop - (3 * 203 / 25.4).round()).clamp(
+      final adjustedPriceTop = name.length <= 10 && lines.length == 1
+          ? (priceTop - (2.5 * 203 / 25.4).round()).clamp(
               top + candidate.$2 + gap,
               priceTop,
             )
