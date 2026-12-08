@@ -25,7 +25,7 @@ const productTemplate = ImportTemplate(
       key: 'barcode',
       displayName: 'Barcode',
       dataType: FieldDataType.text,
-      required: true,
+      required: false,
       example: '9551234567890',
     ),
     TemplateField(

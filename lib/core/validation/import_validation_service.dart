@@ -1,4 +1,5 @@
 import '../../features/templates/domain/entities/import_template.dart';
+import '../utilities/barcode_value.dart';
 
 /// Applies the same field and barcode rules for every import file format.
 class ImportValidationService {
@@ -26,7 +27,10 @@ class ImportValidationService {
             : '';
         values[field.key] = value;
 
-        if (field.required && value.isEmpty) {
+        if (field.required &&
+            (value.isEmpty ||
+                (field.key == template.barcodeFieldKey &&
+                    isMissingBarcode(value)))) {
           issues.add(
             ImportValidationIssue(
               rowNumber: index + 2,
@@ -49,7 +53,7 @@ class ImportValidationService {
       }
 
       final barcode = values[template.barcodeFieldKey] ?? '';
-      if (barcode.isNotEmpty &&
+      if (!isMissingBarcode(barcode) &&
           !_isValidBarcode(barcode, template.barcodeFormat)) {
         issues.add(
           ImportValidationIssue(
@@ -59,7 +63,7 @@ class ImportValidationService {
           ),
         );
       }
-      if (barcode.isNotEmpty && seenBarcodes.contains(barcode)) {
+      if (!isMissingBarcode(barcode) && seenBarcodes.contains(barcode)) {
         issues.add(
           ImportValidationIssue(
             rowNumber: index + 2,
@@ -68,7 +72,7 @@ class ImportValidationService {
           ),
         );
       }
-      if (barcode.isNotEmpty) {
+      if (!isMissingBarcode(barcode)) {
         seenBarcodes.add(barcode);
       }
       results.add(

@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../../core/utilities/label_units.dart';
+import '../../../core/utilities/barcode_value.dart';
 import '../../../core/utilities/text_utils.dart';
 import '../../labels/data/barcode_preview_service.dart';
 import '../../labels/domain/entities/barcode_request.dart';
@@ -42,7 +43,9 @@ class PdfLabelDocumentGenerator {
       marginAll: 0,
     );
     for (final record in records) {
-      if (!layout.isProductTextOnly) _validateBarcode(record, layout);
+      if (!layout.isProductTextOnly && !isMissingBarcode(record.barcodeValue)) {
+        _validateBarcode(record, layout);
+      }
       for (var copy = 0; copy < copies; copy++) {
         document.addPage(
           pw.Page(
@@ -210,17 +213,18 @@ class PdfLabelDocumentGenerator {
             ],
           ),
         ),
-        pw.Positioned(
-          top: barcodeTop,
-          left: horizontalPadding,
-          child: pw.BarcodeWidget(
-            barcode: _barcodeFor(productTemplate.barcodeFormat),
-            data: record.barcodeValue,
-            width: barcodeWidth,
-            height: barcodeHeight,
-            drawText: false,
+        if (!isMissingBarcode(record.barcodeValue))
+          pw.Positioned(
+            top: barcodeTop,
+            left: horizontalPadding,
+            child: pw.BarcodeWidget(
+              barcode: _barcodeFor(productTemplate.barcodeFormat),
+              data: record.barcodeValue,
+              width: barcodeWidth,
+              height: barcodeHeight,
+              drawText: false,
+            ),
           ),
-        ),
         pw.Positioned(
           top: barcodeTop + barcodeHeight,
           left: horizontalPadding,
@@ -229,7 +233,9 @@ class PdfLabelDocumentGenerator {
             height: barcodeTextHeight,
             child: pw.Center(
               child: pw.Text(
-                record.barcodeValue,
+                isMissingBarcode(record.barcodeValue)
+                    ? '-'
+                    : record.barcodeValue,
                 maxLines: 1,
                 overflow: pw.TextOverflow.clip,
                 style: pw.TextStyle(

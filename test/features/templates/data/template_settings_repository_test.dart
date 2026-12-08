@@ -23,7 +23,7 @@ void main() {
   });
 
   test(
-    'saves configurable required fields while retaining the barcode rule',
+    'saves configurable required fields while keeping barcode optional',
     () async {
       await repository.saveRequiredFieldKeys(
         template: productTemplate,
@@ -46,7 +46,7 @@ void main() {
       );
       expect(
         template.fields.singleWhere((field) => field.key == 'barcode').required,
-        isTrue,
+        isFalse,
       );
     },
   );

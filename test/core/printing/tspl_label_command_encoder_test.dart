@@ -28,6 +28,16 @@ void main() {
     labelHeightMm: 30,
   );
 
+  test('prints a dash instead of barcode bars for missing values', () {
+    for (final value in ['', '-', '—']) {
+      final commands = String.fromCharCodes(
+        encoder.encode(request(barcodeValue: value)),
+      );
+      expect(commands, isNot(contains('BARCODE ')));
+      expect(commands, contains(',"1",0,1,1,"-"'));
+    }
+  });
+
   test('product text label left aligns name and centers raised price', () {
     const textRequest = PrintRequest(
       recordIds: ['record-1'],

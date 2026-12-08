@@ -1,4 +1,5 @@
 import '../../../core/database/app_database.dart';
+import '../../../core/utilities/barcode_value.dart';
 import '../domain/entities/catalogue_record.dart';
 
 /// Owns catalogue record persistence and maps database rows to domain records.
@@ -18,7 +19,7 @@ class RecordRepository {
   }
 
   Future<bool> hasDuplicateBarcode(CatalogueRecord record) {
-    if (record.barcodeValue.trim().isEmpty) {
+    if (isMissingBarcode(record.barcodeValue)) {
       return Future<bool>.value(false);
     }
     return _database.barcodeExistsForAnotherRecord(

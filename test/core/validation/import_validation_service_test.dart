@@ -94,6 +94,47 @@ void main() {
     expect(result.validRowCount, 1);
   });
 
+  test(
+    'allows repeated missing barcode placeholders but rejects duplicates',
+    () {
+      final result = validator.validate(
+        template: productTemplate,
+        headers: const ['item_name', 'barcode'],
+        rows: const [
+          ['A', '—'],
+          ['B', '—'],
+          ['C', '-'],
+          ['D', ''],
+          ['E', '12345'],
+          ['F', '12345'],
+        ],
+        columnMapping: const {'item_name': 'item_name', 'barcode': 'barcode'},
+        existingBarcodeValues: const {'—'},
+      );
+      expect(result.validRowCount, 5);
+      expect(
+        result.rows.last.issues.single.message,
+        'Barcode already exists or is duplicated in this file.',
+      );
+    },
+  );
+
+  test('requires a barcode when the template marks it required', () {
+    final result = validator.validate(
+      template: productTemplate.withRequiredFieldKeys({'barcode'}),
+      headers: const ['barcode'],
+      rows: const [
+        ['—'],
+      ],
+      columnMapping: const {'barcode': 'barcode'},
+      existingBarcodeValues: const {},
+    );
+    expect(
+      result.rows.single.issues.map((issue) => issue.message),
+      contains('Barcode is required.'),
+    );
+  });
+
   test('accepts optional ISO dates and rejects invalid dates', () {
     final result = validator.validate(
       template: productTemplate,
@@ -112,13 +153,7 @@ void main() {
           '2027-12-31',
           '2026-11-19',
         ],
-        <String>[
-          'ITEM-1002',
-          'Green T-Shirt',
-          'ITEM-1002',
-          '31/12/2027',
-          '',
-        ],
+        <String>['ITEM-1002', 'Green T-Shirt', 'ITEM-1002', '31/12/2027', ''],
       ],
       columnMapping: const <String, String?>{
         'item_code': 'item_code',

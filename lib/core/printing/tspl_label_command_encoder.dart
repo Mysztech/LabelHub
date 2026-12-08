@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:barcode/barcode.dart';
+import '../utilities/barcode_value.dart';
 
 import '../utilities/text_utils.dart';
 import 'label_printer.dart';
@@ -471,7 +472,11 @@ class TsplLabelCommandEncoder {
     required int textY,
     int height = 52,
   }) {
-    if (label.barcodeValue.isEmpty) {
+    if (isMissingBarcode(label.barcodeValue)) {
+      _writeLine(
+        commands,
+        'TEXT ${_centerTextX(labelWidthMm, '-', 12)},$textY,"1",0,1,1,"-"',
+      );
       return;
     }
     if (label.barcodeValue.codeUnits.any((code) => code < 32 || code > 126)) {
