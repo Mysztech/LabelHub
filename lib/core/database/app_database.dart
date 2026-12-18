@@ -110,6 +110,166 @@ class AppDatabase {
         updated_at TEXT NOT NULL
       )
     ''');
+    await _executor.runCustom('''
+      CREATE TABLE IF NOT EXISTS hub_outlet_items (
+        company_id TEXT NOT NULL,
+        outlet_id TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        values_json TEXT NOT NULL,
+        PRIMARY KEY (company_id, outlet_id, item_id)
+      )
+    ''');
+    await _executor.runCustom('''
+      CREATE TABLE IF NOT EXISTS hub_catalogue_links (
+        company_id TEXT NOT NULL,
+        outlet_id TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE,
+        PRIMARY KEY (company_id, outlet_id, item_id)
+      )
+    ''');
+  }
+
+  /// Applies validated Hub records without modifying imported records.
+  Future<void> upsertHubCatalogue({
+    required String companyId,
+    required String outletId,
+    required String templateId,
+    required List<DatabaseHubCatalogueInsert> items,
+  }) async {
+    if (companyId.trim().isEmpty || outletId.trim().isEmpty) {
+      throw ArgumentError('Company and outlet IDs are required.');
+    }
+    final transaction = _executor.beginTransaction();
+    try {
+      await transaction.ensureOpen(_executorUser);
+      final seen = <String>{};
+      final now = DateTime.now().toUtc().toIso8601String();
+      for (final item in items) {
+        if (item.externalId.trim().isEmpty || !seen.add(item.externalId)) {
+          throw ArgumentError('Duplicate or missing item ID.');
+        }
+        final links = await transaction.runSelect(
+          'SELECT record_id FROM hub_catalogue_links WHERE company_id = ? AND outlet_id = ? AND item_id = ?',
+          [companyId, outletId, item.externalId],
+        );
+        final recordId = links.isEmpty
+            ? item.record.id
+            : links.single['record_id'] as String;
+        if (item.record.barcodeValue.isNotEmpty) {
+          final conflicts = await transaction.runSelect(
+            '''SELECT r.id FROM records r
+               LEFT JOIN hub_catalogue_links h ON h.record_id = r.id
+               WHERE r.template_id = ? AND r.barcode_value = ? AND r.id != ?
+               AND (h.record_id IS NULL OR (h.company_id = ? AND h.outlet_id = ?)) LIMIT 1''',
+            [
+              templateId,
+              item.record.barcodeValue,
+              recordId,
+              companyId,
+              outletId,
+            ],
+          );
+          if (conflicts.isNotEmpty) {
+            throw const FormatException(
+              'Barcode already exists in the catalogue.',
+            );
+          }
+        }
+        if (links.isEmpty) {
+          await transaction.runInsert(
+            '''
+            INSERT INTO records (id, template_id, import_batch_id, record_reference, barcode_value, values_json, created_at, updated_at)
+            VALUES (?, ?, NULL, ?, ?, ?, ?, ?)
+          ''',
+            [
+              recordId,
+              templateId,
+              item.record.reference,
+              item.record.barcodeValue,
+              jsonEncode(item.record.values),
+              now,
+              now,
+            ],
+          );
+          await transaction.runInsert(
+            'INSERT INTO hub_catalogue_links (company_id, outlet_id, item_id, record_id) VALUES (?, ?, ?, ?)',
+            [companyId, outletId, item.externalId, recordId],
+          );
+        } else {
+          await transaction.runUpdate(
+            'UPDATE records SET record_reference = ?, barcode_value = ?, values_json = ?, updated_at = ? WHERE id = ?',
+            [
+              item.record.reference,
+              item.record.barcodeValue,
+              jsonEncode(item.record.values),
+              now,
+              recordId,
+            ],
+          );
+        }
+      }
+      await transaction.send();
+    } catch (_) {
+      await transaction.rollback();
+      rethrow;
+    }
+  }
+
+  /// Atomically applies a batch of externally identified items to one outlet.
+  Future<void> upsertHubOutletItems({
+    required String companyId,
+    required String outletId,
+    required List<DatabaseHubItem> items,
+  }) async {
+    if (companyId.trim().isEmpty || outletId.trim().isEmpty) {
+      throw ArgumentError('Company and outlet IDs are required.');
+    }
+    final transaction = _executor.beginTransaction();
+    try {
+      await transaction.ensureOpen(_executorUser);
+      final ids = <String>{};
+      for (final item in items) {
+        if (item.id.trim().isEmpty || !ids.add(item.id)) {
+          throw ArgumentError(
+            'Item IDs must be present and unique in a batch.',
+          );
+        }
+        await transaction.runInsert(
+          '''
+          INSERT INTO hub_outlet_items (company_id, outlet_id, item_id, values_json)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(company_id, outlet_id, item_id) DO UPDATE SET
+            values_json = excluded.values_json
+        ''',
+          [companyId, outletId, item.id, jsonEncode(item.values)],
+        );
+      }
+      await transaction.send();
+    } catch (_) {
+      await transaction.rollback();
+      rethrow;
+    }
+  }
+
+  Future<List<DatabaseHubItem>> hubOutletItems({
+    required String companyId,
+    required String outletId,
+  }) async {
+    final rows = await _executor.runSelect(
+      'SELECT item_id, values_json FROM hub_outlet_items WHERE company_id = ? AND outlet_id = ? ORDER BY item_id',
+      [companyId, outletId],
+    );
+    return rows
+        .map(
+          (row) => DatabaseHubItem(
+            id: row['item_id'] as String,
+            values: Map<String, String>.from(
+              jsonDecode(row['values_json'] as String) as Map,
+            ),
+          ),
+        )
+        .toList();
   }
 
   Future<void> close() => _executor.close();
@@ -419,6 +579,21 @@ class AppDatabase {
       rethrow;
     }
   }
+}
+
+class DatabaseHubItem {
+  const DatabaseHubItem({required this.id, required this.values});
+  final String id;
+  final Map<String, String> values;
+}
+
+class DatabaseHubCatalogueInsert {
+  const DatabaseHubCatalogueInsert({
+    required this.externalId,
+    required this.record,
+  });
+  final String externalId;
+  final DatabaseRecordInsert record;
 }
 
 class _AppDatabaseExecutorUser implements QueryExecutorUser {

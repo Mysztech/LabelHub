@@ -1,5 +1,6 @@
 import '../../../core/printing/label_printer.dart';
 import '../../../core/printing/printer_catalog.dart';
+import '../../../core/utilities/text_utils.dart';
 import '../../labels/domain/entities/label_layout.dart';
 import '../../records/domain/entities/catalogue_record.dart';
 import '../domain/entities/printer_profile.dart';
@@ -151,8 +152,10 @@ class DirectLabelPrintService {
     return selectedProfile;
   }
 
-  String _fieldValue(CatalogueRecord record, String fieldKey) =>
-      record.values[fieldKey]?.trim() ?? '';
+  String _fieldValue(CatalogueRecord record, String fieldKey) {
+    final value = record.values[fieldKey]?.trim() ?? '';
+    return fieldKey == 'price' ? TextUtils.formatPrice(value) : value;
+  }
 }
 
 class DirectLabelPrintException implements Exception {

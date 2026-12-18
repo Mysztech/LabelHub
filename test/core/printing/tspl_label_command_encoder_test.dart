@@ -12,6 +12,7 @@ void main() {
     String expiryDate = '2027-12-31',
     String receiveDate = '',
     double widthMm = 40,
+    bool secondaryFieldIsPrice = true,
   }) => PrintRequest(
     recordIds: const <String>['record-1'],
     labels: <PrintLabelData>[
@@ -26,7 +27,33 @@ void main() {
     ],
     labelWidthMm: widthMm,
     labelHeightMm: 30,
+    secondaryFieldIsPrice: secondaryFieldIsPrice,
   );
+
+  test('formats numeric prices in generic, product and price labels', () {
+    for (final layout in [0, 1, 2]) {
+      final output = String.fromCharCodes(
+        encoder.encode(
+          PrintRequest(
+            recordIds: const ['one'],
+            labelWidthMm: 40,
+            labelHeightMm: 30,
+            isProductTextOnly: layout == 1,
+            isPriceLabel: layout == 2,
+            labels: const [
+              PrintLabelData(
+                primaryText: 'Milk',
+                secondaryText: '2.5',
+                barcodeValue: '',
+                copies: 1,
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(output, contains(layout == 0 ? '2.50' : 'RM 2.50'));
+    }
+  });
 
   test('prints a dash instead of barcode bars for missing values', () {
     for (final value in ['', '-', '—']) {
@@ -223,6 +250,7 @@ void main() {
         request(
           primaryText: 'x' * 60,
           secondaryText: '123456789012345678',
+          secondaryFieldIsPrice: false,
           expiryDate: '',
         ),
       ),

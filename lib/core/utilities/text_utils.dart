@@ -14,8 +14,38 @@ class TextUtils {
     return lines;
   }
 
+  /// Formats decimal prices for display without changing the stored value.
+  /// Unrecognized text is left intact, and an empty value remains empty.
+  static String formatPrice(String value) {
+    final price = value.trim();
+    final match = RegExp(
+      r'^(?:RM\s*)?([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?(\s*(?:/\s*)?kg)?$',
+      caseSensitive: false,
+    ).firstMatch(price);
+    if (match == null) return price;
+    final fraction = match.group(3) ?? match.group(4) ?? '';
+    final exponent = int.tryParse(match.group(5) ?? '0');
+    if (exponent == null || exponent.abs() > 1000) return price;
+    var cents = BigInt.parse('${match.group(2) ?? '0'}$fraction');
+    final shift = exponent - fraction.length + 2;
+    if (shift >= 0) {
+      cents *= BigInt.from(10).pow(shift);
+    } else {
+      final divisor = BigInt.from(10).pow(-shift);
+      final remainder = cents % divisor;
+      cents ~/= divisor;
+      if (remainder * BigInt.two >= divisor) cents += BigInt.one;
+    }
+    final amount =
+        '${cents ~/ BigInt.from(100)}.${(cents % BigInt.from(100)).toString().padLeft(2, '0')}';
+    final prefix = RegExp(r'^RM', caseSensitive: false).hasMatch(price)
+        ? 'RM '
+        : '';
+    return '$prefix${match.group(1)}$amount${match.group(6) ?? ''}';
+  }
+
   static String productPrice(String value, {bool perKg = true}) {
-    var price = value.trim();
+    var price = formatPrice(value);
     if (price.isEmpty) return '';
     if (!RegExp(
       r'^RM(?=\s|[0-9.,+\-]|$)',

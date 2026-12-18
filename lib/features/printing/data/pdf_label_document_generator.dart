@@ -250,7 +250,9 @@ class PdfLabelDocumentGenerator {
 
   String _valueFor(CatalogueRecord record, String fieldKey) {
     final value = record.values[fieldKey]?.trim();
-    return value ?? '';
+    return fieldKey == 'price'
+        ? TextUtils.formatPrice(value ?? '')
+        : value ?? '';
   }
 
   Barcode _barcodeFor(BarcodeFormat format) {

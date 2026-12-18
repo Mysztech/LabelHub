@@ -45,7 +45,7 @@ void main() {
             'item_name': 'Zebra T-Shirt',
             'barcode': 'ABC-001',
             'category': 'Apparel',
-            'price': 'RM 29.90',
+            'price': 'RM 29.9',
           },
         ),
         DatabaseRecordInsert(
@@ -101,6 +101,8 @@ void main() {
     );
     expect(find.text('Blue Hoodie'), findsOneWidget);
     expect(find.text('Category: apparel'), findsOneWidget);
+    expect(find.text('Price: RM 29.90'), findsOneWidget);
+    expect((await database.recordById('record-1'))!.values['price'], 'RM 29.9');
     expect(find.text('Expiry: 2027-12-31'), findsOneWidget);
     expect(find.text('Received: 2026-11-19'), findsOneWidget);
 

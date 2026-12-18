@@ -160,6 +160,9 @@ class TsplLabelCommandEncoder {
           continue;
         }
 
+        final secondaryText = request.secondaryFieldIsPrice
+            ? TextUtils.formatPrice(label.secondaryText)
+            : label.secondaryText;
         final maxDots = ((request.labelWidthMm - 6) * 8).floor();
         final largeLimit = maxDots ~/ 24;
         final mediumLimit = maxDots ~/ 16;
@@ -196,7 +199,7 @@ class TsplLabelCommandEncoder {
             final limit = maxDots ~/ candidate.$2;
             if (limit < 1) continue;
             final lines = _wrapName(name, limit);
-            final scale = label.secondaryText.length * 24 <= maxDots ? 2 : 1;
+            final scale = secondaryText.length * 24 <= maxDots ? 2 : 1;
             final bottom =
                 12 +
                 lines.length * candidate.$3 +
@@ -224,7 +227,7 @@ class TsplLabelCommandEncoder {
         final barcodeY = secondaryY + (secondaryScale == 2 ? 44 : 24);
         _writeLine(
           commands,
-          'TEXT 24,$secondaryY,"2",0,$secondaryScale,$secondaryScale,"${_escape(label.secondaryText)}"',
+          'TEXT 24,$secondaryY,"2",0,$secondaryScale,$secondaryScale,"${_escape(secondaryText)}"',
         );
         _writeBarcode(
           commands,
@@ -350,7 +353,9 @@ class TsplLabelCommandEncoder {
         'Product name is too long to fit on this label.',
       );
     }
-    var price = label.secondaryText.trim();
+    var price = request.secondaryFieldIsPrice
+        ? TextUtils.formatPrice(label.secondaryText)
+        : label.secondaryText.trim();
     if (request.secondaryFieldIsPrice && price.isNotEmpty) {
       final prefix = RegExp(r'^RM(?=\s|[0-9.,+\-]|$)\s*', caseSensitive: false);
       final amount = price.replaceFirst(prefix, '').trim();

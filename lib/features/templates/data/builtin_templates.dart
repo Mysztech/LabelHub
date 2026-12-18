@@ -43,6 +43,13 @@ const productTemplate = ImportTemplate(
       example: 'RM 2.50',
     ),
     TemplateField(
+      key: 'unit',
+      displayName: 'Unit',
+      dataType: FieldDataType.text,
+      required: false,
+      example: 'pcs',
+    ),
+    TemplateField(
       key: 'expiry_date',
       displayName: 'Expiry date',
       dataType: FieldDataType.date,

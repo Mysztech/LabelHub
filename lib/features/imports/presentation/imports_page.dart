@@ -11,6 +11,7 @@ import '../../../core/presentation/widgets/page_heading.dart';
 import '../../../core/validation/import_validation_service.dart';
 import '../../templates/domain/entities/import_template.dart';
 import '../../templates/presentation/active_product_template_provider.dart';
+import '../../hub_sync/presentation/hub_sync_card.dart';
 import '../data/import_parser.dart';
 import '../data/import_repository.dart';
 
@@ -47,14 +48,14 @@ class _ImportsPageState extends ConsumerState<ImportsPage> {
       if (bytes == null) {
         throw const FormatException('LabelHub could not read this file.');
       }
-      
+
       final ImportDocument document;
       if (file.extension?.toLowerCase() == 'xlsx') {
         document = _parser.parseExcel(bytes);
       } else {
         document = _parser.parseCsv(utf8.decode(bytes));
       }
-      
+
       setState(() {
         _document = document;
         _fileName = file.name;
@@ -160,6 +161,8 @@ class _ImportsPageState extends ConsumerState<ImportsPage> {
               'Bring in a product spreadsheet, check every row, then add only valid records to your catalogue.',
         ),
         const SizedBox(height: 20),
+        const HubSyncCard(),
+        const SizedBox(height: 20),
         if (template == null)
           _TemplateLoadingOrError(hasError: templateState.hasError)
         else ...<Widget>[
@@ -182,7 +185,9 @@ class _ImportsPageState extends ConsumerState<ImportsPage> {
                     )
                   : const Icon(Icons.file_open_outlined),
               label: Text(
-                document == null ? 'Choose spreadsheet' : 'Choose another spreadsheet',
+                document == null
+                    ? 'Choose spreadsheet'
+                    : 'Choose another spreadsheet',
               ),
             ),
           ),
@@ -446,10 +451,7 @@ class _ColumnMappingCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              'Map columns',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            Text('Map columns', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             const Text('Match each template field to a column in your file.'),
             const SizedBox(height: 12),

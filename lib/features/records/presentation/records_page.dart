@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../core/utilities/text_utils.dart';
 import '../../../core/database/database_provider.dart';
 import '../../../core/presentation/widgets/app_page_content.dart';
 import '../../../core/presentation/widgets/page_heading.dart';
@@ -731,7 +732,7 @@ class _RecordDetails extends StatelessWidget {
       if (_fieldValue('category') case final category?)
         _RecordMetadata(label: 'Category', value: category),
       if (_fieldValue('price') case final price?)
-        _RecordMetadata(label: 'Price', value: price),
+        _RecordMetadata(label: 'Price', value: TextUtils.formatPrice(price)),
       if (_fieldValue('expiry_date') case final expiryDate?)
         _RecordMetadata(label: 'Expiry', value: expiryDate),
       if (_fieldValue('receive_date') case final receiveDate?)
