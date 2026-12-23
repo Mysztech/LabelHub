@@ -5,6 +5,38 @@ import 'package:labelhub/core/printing/tspl_label_command_encoder.dart';
 void main() {
   const encoder = TsplLabelCommandEncoder();
 
+  test('price labels use the same name size and wrap longer names', () {
+    String commands(String name) => String.fromCharCodes(
+      encoder.encode(
+        PrintRequest(
+          recordIds: const ['1'],
+          labelWidthMm: 40,
+          labelHeightMm: 30,
+          isPriceLabel: true,
+          labels: [
+            PrintLabelData(
+              primaryText: name,
+              secondaryText: '1.00',
+              barcodeValue: '1234',
+              copies: 1,
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(commands('Teh Tarik'), contains('TEXT 24,12,"4",0,1,1,"Teh Tarik"'));
+    expect(commands('seven up'), contains('TEXT 24,12,"4",0,1,1,"seven up"'));
+    const longName = 'MIGHTY WHITE MUFFIN CHOCO CHIPS 70G';
+    final longCommands = commands(longName);
+    final nameLines = RegExp(r'TEXT 24,\d+,"[2-4]",0,1,1,"([^"]*)"')
+        .allMatches(longCommands)
+        .map((match) => match.group(1)!)
+        .join()
+        .replaceAll(' ', '');
+    expect(nameLines, longName.replaceAll(' ', ''));
+    expect(longCommands, contains('BARCODE '));
+  });
+
   PrintRequest request({
     String barcodeValue = 'ITEM-1001',
     String primaryText = 'Blue T-Shirt',
@@ -182,7 +214,7 @@ void main() {
     expect(commands, contains('TEXT 24,12,"3",0,1,1,"Blue T-Shirt"'));
     expect(commands, contains('TEXT 24,40,"2",0,1,1,"29.90"'));
     expect(commands, contains('BARCODE 26,64,"128",52,0,0,2,2,"ITEM-1001"'));
-    expect(commands, contains('TEXT 106,118,"1",0,1,1,"ITEM-1001"'));
+    expect(commands, contains('TEXT 106,124,"1",0,1,1,"ITEM-1001"'));
     expect(commands, endsWith('PRINT 1,1\r\n'));
     expect(commands, isNot(contains('BITMAP')));
   });
@@ -269,6 +301,28 @@ void main() {
     );
   });
 
+  test('rejects a label that has no room for barcode text and dates', () {
+    expect(
+      () => encoder.encode(
+        const PrintRequest(
+          recordIds: ['a'],
+          labelWidthMm: 40,
+          labelHeightMm: 15,
+          labels: [
+            PrintLabelData(
+              primaryText: 'Milk',
+              secondaryText: '2.00',
+              barcodeValue: '123456',
+              copies: 1,
+              expiryDate: '2027-12-31',
+            ),
+          ],
+        ),
+      ),
+      throwsFormatException,
+    );
+  });
+
   test(
     'fits and centers barcodes on a narrow label or rejects oversize values',
     () {
@@ -295,7 +349,7 @@ void main() {
       commands,
       contains('BARCODE 37,64,"128",52,0,0,2,2,"2000112005052"'),
     );
-    expect(commands, contains('TEXT 82,118,"1",0,1,1,"2000112005052"'));
+    expect(commands, contains('TEXT 82,124,"1",0,1,1,"2000112005052"'));
   });
 
   test('omits barcode commands when the barcode is blank', () {
@@ -331,9 +385,9 @@ void main() {
     expect(commands, contains('TEXT 24,8,"4",0,1,1,"Blue T-Shirt"'));
     expect(commands, contains('TEXT 64,44,"2",0,2,2,"RM 29.90"'));
     expect(commands, contains('BARCODE 26,88,"128",40,0,0,2,2,"ITEM-1001"'));
-    expect(commands, contains('TEXT 106,130,"1",0,1,1,"ITEM-1001"'));
-    expect(commands, contains('TEXT 24,158,"1",0,1,1,"EXP:2027-12-31"'));
-    expect(commands, contains('TEXT 24,180,"1",0,1,1,"RCV:2026-11-19"'));
+    expect(commands, contains('TEXT 106,136,"1",0,1,1,"ITEM-1001"'));
+    expect(commands, contains('TEXT 24,164,"1",0,1,1,"EXP:2027-12-31"'));
+    expect(commands, contains('TEXT 24,186,"1",0,1,1,"RCV:2026-11-19"'));
   });
 
   test('keeps price-label dates below a two-line product name', () {
@@ -361,8 +415,8 @@ void main() {
     expect(commands, contains('TEXT 24,8,"3",0,1,1,"Delicious Blueberry"'));
     expect(commands, contains('TEXT 24,32,"3",0,1,1,"Muffin"'));
     expect(commands, contains('TEXT 64,60,"2",0,2,2,"RM 29.90"'));
-    expect(commands, contains('TEXT 24,174,"1",0,1,1,"EXP:2027-12-31"'));
-    expect(commands, contains('TEXT 24,196,"1",0,1,1,"RCV:2026-11-19"'));
+    expect(commands, contains('TEXT 24,180,"1",0,1,1,"EXP:2027-12-31"'));
+    expect(commands, contains('TEXT 24,202,"1",0,1,1,"RCV:2026-11-19"'));
     expect(commands, isNot(contains('BARCODE')));
   });
 
@@ -389,7 +443,7 @@ void main() {
     expect(commands, contains('TEXT 24,36,"3",0,1,1,"Ayam Madu 150g"'));
     expect(commands, contains('TEXT 48,64,"3",0,2,2,"RM 8.00"'));
     expect(commands, contains('BARCODE 70,116,"128",52,0,0,2,2,"1111016484"'));
-    expect(commands, contains('TEXT 100,170,"1",0,1,1,"1111016484"'));
+    expect(commands, contains('TEXT 100,176,"1",0,1,1,"1111016484"'));
   });
 
   test(
@@ -414,11 +468,11 @@ void main() {
             ),
           ),
         );
-        expect(commands, contains('TEXT 24,12,"5",0,1,1,"Milk"'));
-        expect(commands, contains('TEXT 48,64,"3",0,2,2,"RM 8.00"'));
+        expect(commands, contains('TEXT 24,12,"4",0,1,1,"Milk"'));
+        expect(commands, contains('TEXT 48,48,"3",0,2,2,"RM 8.00"'));
         expect(
           commands,
-          contains('BARCODE 70,116,"128",52,0,0,2,2,"1111016484"'),
+          contains('BARCODE 70,100,"128",52,0,0,2,2,"1111016484"'),
         );
         expect(commands, isNot(contains('RM RM')));
       }
@@ -453,7 +507,7 @@ void main() {
     expect(commands, isNot(contains('RM')));
   });
 
-  test('fits a long name without dates and enlarges a short dated name', () {
+  test('fits a long name and uses the standard size for a dated name', () {
     PrintRequest label(String name, String expiry) => PrintRequest(
       recordIds: const <String>['a'],
       labels: <PrintLabelData>[
@@ -477,9 +531,9 @@ void main() {
     final dated = String.fromCharCodes(
       encoder.encode(label('Milk', '2027-12-31')),
     );
-    expect(dated, contains('TEXT 24,8,"5",0,1,1,"Milk"'));
-    expect(dated, contains('TEXT 76,60,"2",0,2,2,"RM 8.00"'));
-    expect(dated, contains('TEXT 24,182,"1",0,1,1,"EXP:2027-12-31"'));
+    expect(dated, contains('TEXT 24,8,"4",0,1,1,"Milk"'));
+    expect(dated, contains('TEXT 76,44,"2",0,2,2,"RM 8.00"'));
+    expect(dated, contains('TEXT 24,172,"1",0,1,1,"EXP:2027-12-31"'));
   });
 
   test('rejects price-label names and barcodes that cannot fit', () {
@@ -527,7 +581,7 @@ void main() {
         ),
       ),
     );
-    expect(commands, contains('TEXT 24,182,"1",0,1,1,"RCV:2026-11-26"'));
+    expect(commands, contains('TEXT 24,172,"1",0,1,1,"RCV:2026-11-26"'));
     expect(commands, isNot(contains('EXP:')));
   });
 
@@ -555,8 +609,8 @@ void main() {
     expect(commands, contains('TEXT 24,48,"2",0,1,1,"chips"'));
     expect(commands, contains('TEXT 76,72,"2",0,2,2,"RM 8.00"'));
     expect(commands, contains('BARCODE 70,116,"128",40,0,0,2,2,"1111016484"'));
-    expect(commands, contains('TEXT 24,186,"1",0,1,1,"EXP:2027-12-31"'));
-    expect(commands, contains('TEXT 24,208,"1",0,1,1,"RCV:2026-11-19"'));
+    expect(commands, contains('TEXT 24,192,"1",0,1,1,"EXP:2027-12-31"'));
+    expect(commands, contains('TEXT 24,214,"1",0,1,1,"RCV:2026-11-19"'));
   });
 
   test('prints receive date below expiry below the barcode', () {
@@ -566,8 +620,8 @@ void main() {
       ),
     );
 
-    expect(commands, contains('TEXT 76,144,"1",0,1,1,"EXP:2027-12-31"'));
-    expect(commands, contains('TEXT 76,164,"1",0,1,1,"RCV:2026-11-19"'));
+    expect(commands, contains('TEXT 76,152,"1",0,1,1,"EXP:2027-12-31"'));
+    expect(commands, contains('TEXT 76,172,"1",0,1,1,"RCV:2026-11-19"'));
   });
 
   test('keeps stacked dates inside a narrow label', () {
@@ -591,8 +645,8 @@ void main() {
       ),
     );
 
-    expect(commands, contains('TEXT 36,166,"1",0,1,1,"EXP:2027-12-31"'));
-    expect(commands, contains('TEXT 36,186,"1",0,1,1,"RCV:2026-11-19"'));
+    expect(commands, contains('TEXT 36,174,"1",0,1,1,"EXP:2027-12-31"'));
+    expect(commands, contains('TEXT 36,194,"1",0,1,1,"RCV:2026-11-19"'));
   });
 
   test('reserves room for both dates after a three-line product name', () {
@@ -608,8 +662,8 @@ void main() {
     expect(commands, contains('TEXT 24,56,"2",0,1,1,"chips"'));
     expect(commands, contains('TEXT 24,84,"2",0,1,1,"29.90"'));
     expect(commands, contains('BARCODE 26,108,"128",52,0,0,2,2,"ITEM-1001"'));
-    expect(commands, contains('TEXT 76,188,"1",0,1,1,"EXP:2027-12-31"'));
-    expect(commands, contains('TEXT 76,208,"1",0,1,1,"RCV:2026-11-19"'));
+    expect(commands, contains('TEXT 76,196,"1",0,1,1,"EXP:2027-12-31"'));
+    expect(commands, contains('TEXT 76,216,"1",0,1,1,"RCV:2026-11-19"'));
   });
 
   test('uses the same single-label commands for each requested copy', () {

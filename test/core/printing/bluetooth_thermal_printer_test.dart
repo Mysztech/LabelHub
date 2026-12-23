@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'package:barcode/barcode.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:labelhub/core/printing/bluetooth_thermal_printer.dart';
@@ -6,15 +6,17 @@ import 'package:labelhub/core/printing/label_printer.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('writes an encoded barcode label to the connected printer', () async {
+  testWidgets('writes an encoded barcode label to the connected printer', (
+    tester,
+  ) async {
     const channel = MethodChannel('labelhub/test_bluetooth_printer');
     final calls = <String>[];
-    Uint8List? labelBytes;
+    final labelBytes = <int>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (MethodCall call) async {
           calls.add(call.method);
           if (call.method == 'write') {
-            labelBytes = call.arguments as Uint8List;
+            labelBytes.addAll(call.arguments as Uint8List);
           }
           return null;
         });
@@ -31,29 +33,34 @@ void main() {
       const PrinterDevice(id: 'AA:BB:CC:DD:EE:FF#tspl', name: 'Test printer'),
     );
 
-    final result = await printer.printLabels(
-      const PrintRequest(
-        recordIds: <String>['record-1'],
-        labels: <PrintLabelData>[
-          PrintLabelData(
-            primaryText: 'Item',
-            secondaryText: 'RM 10.00',
-            barcodeValue: 'ITEM-001',
-            copies: 1,
-          ),
-        ],
-        labelWidthMm: 50,
-        labelHeightMm: 30,
+    final result = await tester.runAsync(
+      () => printer.printLabels(
+        const PrintRequest(
+          recordIds: <String>['record-1'],
+          labels: <PrintLabelData>[
+            PrintLabelData(
+              primaryText: 'Item',
+              secondaryText: 'RM 10.00',
+              barcodeValue: 'ITEM-001',
+              copies: 1,
+            ),
+          ],
+          labelWidthMm: 50,
+          labelHeightMm: 30,
+        ),
       ),
     );
 
-    expect(result.succeeded, isTrue);
-    expect(calls, <String>['connect', 'write']);
-    expect(utf8.decode(labelBytes!), contains('BARCODE 77,108,"128"'));
-    expect(utf8.decode(labelBytes!), contains('ITEM-001'));
+    expect(result!.succeeded, isTrue);
+    expect(calls.first, 'connect');
+    expect(calls.skip(1), everyElement('write'));
+    final wire = String.fromCharCodes(labelBytes);
+    expect(wire, contains('BAR '));
+    expect(wire, isNot(contains('BARCODE ')));
+    expect(wire, contains('BITMAP 0,168,50,24,0,'));
   });
 
-  testWidgets('sends binary price-label text and the native barcode', (
+  testWidgets('sends binary price-label text and separately drawn bars', (
     tester,
   ) async {
     const channel = MethodChannel('labelhub/test_raster_printer');
@@ -96,7 +103,34 @@ void main() {
     final wire = String.fromCharCodes(bytes);
     expect(wire, contains('BITMAP 0,12,40,48,0,'));
     expect(wire, contains('BITMAP 0,64,40,48,0,'));
-    expect(wire, contains('BARCODE 37,116,"128",52,0,0,2,2,"2000112005052"'));
+    expect(wire, contains('BAR '));
+    expect(wire, isNot(contains('BARCODE ')));
+    expect(wire, contains('BITMAP 0,176,40,24,0,'));
+    expect(wire, isNot(contains('TEXT 82,176,"1"')));
+    final printedBars = RegExp(
+      r'BAR (\d+),116,(\d+),52\r\n',
+    ).allMatches(wire).toList();
+    final expectedBars = Barcode.code128()
+        .make('2000112005052', width: 1, height: 1)
+        .whereType<BarcodeBar>()
+        .where((bar) => bar.black)
+        .toList();
+    expect(printedBars, hasLength(expectedBars.length));
+    final first = int.parse(printedBars.first[1]!);
+    final last = printedBars.last;
+    expect(first, greaterThanOrEqualTo(20));
+    expect(int.parse(last[1]!) + int.parse(last[2]!), lessThanOrEqualTo(300));
+    final scale = int.parse(printedBars.first[2]!) / expectedBars.first.width;
+    for (var i = 0; i < expectedBars.length; i++) {
+      expect(
+        int.parse(printedBars[i][1]!) - first,
+        closeTo((expectedBars[i].left - expectedBars.first.left) * scale, .01),
+      );
+      expect(
+        int.parse(printedBars[i][2]!),
+        closeTo(expectedBars[i].width * scale, .01),
+      );
+    }
     expect(wire, endsWith('PRINT 1,1\r\n'));
   });
 }

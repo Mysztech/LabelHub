@@ -13,16 +13,24 @@ import 'label_printer.dart';
 class TsplLabelCommandEncoder {
   const TsplLabelCommandEncoder();
 
+  static const _barcodeTextHeight = 24;
+  static const _barcodeTextGap = 8;
+  static const _barcodeDateOffset = 36;
+
   Future<Uint8List> encodeForPrinter(PrintRequest request) async {
     final encoded = encode(request);
-    if (!request.isPriceLabel && !request.isProductTextOnly) return encoded;
-
     final lines = String.fromCharCodes(encoded).split('\r\n');
     final textPattern = RegExp(
       r'^TEXT (\d+),(\d+),"([2-5])",0,(\d+),(\d+),"((?:\\.|[^"])*)"$',
     );
     final output = BytesBuilder();
     final widthDots = (request.labelWidthMm * 203 / 25.4).round();
+    final barcodePattern = RegExp(
+      r'^BARCODE \d+,(\d+),"128",(\d+),0,0,\d+,\d+,"((?:\\.|[^"])*)"$',
+    );
+    final barcodeTextPattern = RegExp(
+      r'^TEXT \d+,(\d+),"1",0,1,1,"((?:\\.|[^"])*)"$',
+    );
     var block = <int>[];
     final priceLines = <int>{};
     for (var i = 0; i < lines.length; i++) {
@@ -33,11 +41,62 @@ class TsplLabelCommandEncoder {
       }
     }
     final cache = <String, Uint8List>{};
+    var barcodeTextLine = -1;
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       if (line.isEmpty) continue;
+      final barcodeMatch = barcodePattern.firstMatch(line);
+      if (barcodeMatch != null) {
+        barcodeTextLine = i + 1;
+        final value = barcodeMatch[3]!.replaceAll(r'\"', '"');
+        final bars = Barcode.code128()
+            .make(value, width: 1, height: 1)
+            .whereType<BarcodeBar>()
+            .toList();
+        final module = bars
+            .map((bar) => bar.width)
+            .reduce((a, b) => a < b ? a : b);
+        final modules = (1 / module).round();
+        final moduleWidth = (modules + 20) * 2 <= widthDots ? 2 : 1;
+        if ((modules + 20) * moduleWidth > widthDots) {
+          throw const FormatException(
+            'Barcode is too long to fit on this label.',
+          );
+        }
+        final left = (widthDots - modules * moduleWidth) ~/ 2;
+        for (final bar in bars.where((bar) => bar.black)) {
+          final x = left + (bar.left / module).round() * moduleWidth;
+          final width = (bar.width / module).round() * moduleWidth;
+          output.add(
+            'BAR $x,${barcodeMatch[1]},$width,${barcodeMatch[2]}\r\n'.codeUnits,
+          );
+        }
+        continue;
+      }
+      final barcodeText = i == barcodeTextLine
+          ? barcodeTextPattern.firstMatch(line)
+          : null;
+      if (barcodeText != null) {
+        final value = barcodeText[2]!.replaceAll(r'\"', '"');
+        const height = _barcodeTextHeight;
+        final bitmap = cache['barcode:$value'] ??= await _textBitmap(
+          value,
+          widthDots,
+          height,
+          true,
+          barcodeText: true,
+        );
+        final widthBytes = (widthDots + 7) ~/ 8;
+        output.add(
+          'BITMAP 0,${barcodeText[1]},$widthBytes,$height,0,'.codeUnits,
+        );
+        output.add(bitmap);
+        output.add(const <int>[13, 10]);
+        continue;
+      }
       final match = textPattern.firstMatch(line);
-      if (match == null) {
+      if (match == null ||
+          (!request.isPriceLabel && !request.isProductTextOnly)) {
         output.add(<int>[...line.codeUnits, 13, 10]);
         continue;
       }
@@ -77,12 +136,17 @@ class TsplLabelCommandEncoder {
     bool centered, {
     bool mixedPrice = false,
     bool productName = false,
+    bool barcodeText = false,
   }) async {
     final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(
         textDirection: ui.TextDirection.ltr,
         fontSize: height * (productName ? (height == 48 ? .72 : .94) : .85),
-        fontWeight: productName ? ui.FontWeight.w900 : ui.FontWeight.bold,
+        fontWeight: barcodeText
+            ? ui.FontWeight.normal
+            : productName
+            ? ui.FontWeight.w900
+            : ui.FontWeight.bold,
         height: 1,
         maxLines: 1,
       ),
@@ -205,7 +269,9 @@ class TsplLabelCommandEncoder {
                 lines.length * candidate.$3 +
                 4 +
                 (scale == 2 ? 44 : 24) +
-                74;
+                52 +
+                _barcodeTextGap +
+                _barcodeTextHeight;
             if (lines.length <= 3 && bottom <= heightDots - 24) {
               font = candidate.$1;
               nameLines = lines;
@@ -225,6 +291,17 @@ class TsplLabelCommandEncoder {
         final secondaryY =
             12 + (nameLines.length - 1) * lineHeight + fontHeight + 4;
         final barcodeY = secondaryY + (secondaryScale == 2 ? 44 : 24);
+        final dateCount =
+            (label.expiryDate.trim().isEmpty ? 0 : 1) +
+            (label.receiveDate.trim().isEmpty ? 0 : 1);
+        final lastBottom = dateCount == 0
+            ? barcodeY + 52 + _barcodeTextGap + _barcodeTextHeight
+            : barcodeY + 52 + _barcodeDateOffset + (dateCount - 1) * 20 + 16;
+        if (lastBottom > (request.labelHeightMm * 203 / 25.4).floor()) {
+          throw const FormatException(
+            'Label content is too tall to fit on this label.',
+          );
+        }
         _writeLine(
           commands,
           'TEXT 24,$secondaryY,"2",0,$secondaryScale,$secondaryScale,"${_escape(secondaryText)}"',
@@ -234,12 +311,12 @@ class TsplLabelCommandEncoder {
           label,
           labelWidthMm: request.labelWidthMm,
           y: barcodeY,
-          textY: barcodeY + 54,
+          textY: barcodeY + 52 + _barcodeTextGap,
         );
         _writeDates(
           commands,
           label,
-          y: barcodeY + 80,
+          y: barcodeY + 52 + _barcodeDateOffset,
           labelWidthMm: request.labelWidthMm,
         );
 
@@ -385,7 +462,6 @@ class TsplLabelCommandEncoder {
     if (dateCount == 0) {
       final heightDots = (request.labelHeightMm * 203 / 25.4).floor();
       for (final candidate in <(String, int, int)>[
-        ('5', 32, 48),
         ('4', 24, 32),
         ('3', 16, 24),
         ('2', 12, 20),
@@ -394,7 +470,14 @@ class TsplLabelCommandEncoder {
         if (candidateLimit < 1) continue;
         final lines = _wrapName(label.primaryText.trim(), candidateLimit);
         final bottom =
-            12 + lines.length * candidate.$3 + 4 + priceHeight + 4 + 74;
+            12 +
+            lines.length * candidate.$3 +
+            4 +
+            priceHeight +
+            4 +
+            barcodeHeight +
+            _barcodeTextGap +
+            _barcodeTextHeight;
         if (lines.length <= 3 && bottom <= heightDots - 16) {
           nameLines = lines;
           nameFont = candidate.$1;
@@ -407,7 +490,6 @@ class TsplLabelCommandEncoder {
       final heightDots = (request.labelHeightMm * 203 / 25.4).floor();
       var fits = false;
       for (final candidate in <(String, int, int)>[
-        ('5', 26, 48),
         ('4', 20, 32),
         ('3', 14, 24),
         ('2', 12, 20),
@@ -422,10 +504,10 @@ class TsplLabelCommandEncoder {
             priceHeight +
             4 +
             barcodeHeight +
-            30 +
+            _barcodeDateOffset +
             (dateCount - 1) * 22 +
             20;
-        if (lines.length <= 3 && bottom <= heightDots - 8) {
+        if (lines.length <= 3 && bottom <= heightDots - 4) {
           nameLines = lines;
           nameFont = candidate.$1;
           lineHeight = candidate.$3;
@@ -453,18 +535,30 @@ class TsplLabelCommandEncoder {
       'TEXT ${_centerTextX(labelWidthMm, price, priceWidth * priceScale)},$priceY,"$priceFont",0,$priceScale,$priceScale,"${_escape(price)}"',
     );
     final barcodeY = priceY + priceHeight + 4;
+    final lastBottom = dateCount == 0
+        ? barcodeY + barcodeHeight + _barcodeTextGap + _barcodeTextHeight
+        : barcodeY +
+              barcodeHeight +
+              _barcodeDateOffset +
+              (dateCount - 1) * 22 +
+              20;
+    if (lastBottom > (request.labelHeightMm * 203 / 25.4).floor()) {
+      throw const FormatException(
+        'Label content is too tall to fit on this label.',
+      );
+    }
     _writeBarcode(
       commands,
       label,
       labelWidthMm: labelWidthMm,
       y: barcodeY,
       height: barcodeHeight,
-      textY: barcodeY + barcodeHeight + 2,
+      textY: barcodeY + barcodeHeight + _barcodeTextGap,
     );
     _writeDates(
       commands,
       label,
-      y: barcodeY + barcodeHeight + 30,
+      y: barcodeY + barcodeHeight + _barcodeDateOffset,
       lineSpacing: 22,
     );
   }
