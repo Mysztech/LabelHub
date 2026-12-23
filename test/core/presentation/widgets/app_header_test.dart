@@ -42,14 +42,13 @@ void main() {
     await tester.pumpAndSettle();
 
     final banner = tester.widget<Image>(find.byType(Image));
-    expect(
-      (banner.image as AssetImage).assetName,
-      'assets/labelHub_banner.png',
-    );
+    expect((banner.image as AssetImage).assetName, 'assets/logo_baru.jpg');
     expect(find.text('LabelHub'), findsNothing);
     expect(find.text('USB'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Default printer: Warehouse USB printer (USB)'));
+    await tester.tap(
+      find.byTooltip('Default printer: Warehouse USB printer (USB)'),
+    );
     expect(printerPressed, isTrue);
     await tester.tap(find.byTooltip('Settings'));
     expect(settingsPressed, isTrue);

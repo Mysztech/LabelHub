@@ -7,11 +7,7 @@ import '../../../features/printing/domain/entities/printer_profile.dart';
 
 /// Shared product header used by every primary application screen.
 class AppHeader extends ConsumerWidget {
-  const AppHeader({
-    this.onPrinterPressed,
-    this.onSettingsPressed,
-    super.key,
-  });
+  const AppHeader({this.onPrinterPressed, this.onSettingsPressed, super.key});
 
   final VoidCallback? onPrinterPressed;
   final VoidCallback? onSettingsPressed;
@@ -99,7 +95,9 @@ class _PrinterStatusAction extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : Icon(
-                  hasPrinter ? Icons.print_rounded : Icons.print_disabled_rounded,
+                  hasPrinter
+                      ? Icons.print_rounded
+                      : Icons.print_disabled_rounded,
                   size: 20,
                 ),
           label: Text(
@@ -121,9 +119,9 @@ class _HeaderBrand extends StatelessWidget {
       image: true,
       label: 'LabelHub',
       child: Image.asset(
-        'assets/labelHub_banner.png',
-        width: 120,
-        height: 35,
+        'assets/logo_baru.jpg',
+        width: 44,
+        height: 44,
         fit: BoxFit.contain,
         filterQuality: FilterQuality.high,
       ),

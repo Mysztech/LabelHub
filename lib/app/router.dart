@@ -5,6 +5,8 @@ import '../core/presentation/widgets/app_header.dart';
 import '../core/presentation/widgets/primary_navigation_bar.dart';
 import '../features/dashboard/presentation/dashboard_page.dart';
 import '../features/imports/presentation/imports_page.dart';
+import '../features/hub_sync/presentation/hub_sync_page.dart';
+import '../features/records/presentation/add_product_page.dart';
 import '../features/labels/presentation/labels_page.dart';
 import '../features/printing/domain/entities/print_selection.dart';
 import '../features/printing/presentation/printing_page.dart';
@@ -25,6 +27,11 @@ final GoRouter appRouter = GoRouter(
         GoRoute(path: '/', builder: (_, _) => const DashboardPage()),
         GoRoute(path: '/templates', builder: (_, _) => const TemplatesPage()),
         GoRoute(path: '/imports', builder: (_, _) => const ImportsPage()),
+        GoRoute(path: '/hub', redirect: (_, _) => '/settings/hub'),
+        GoRoute(
+          path: '/records/add',
+          builder: (_, _) => const AddProductPage(),
+        ),
         GoRoute(path: '/records', builder: (_, _) => const RecordsPage()),
         GoRoute(
           path: '/records/:recordId',
@@ -53,6 +60,7 @@ final GoRouter appRouter = GoRouter(
           },
         ),
         GoRoute(path: '/settings', builder: (_, _) => const SettingsPage()),
+        GoRoute(path: '/settings/hub', builder: (_, _) => const HubSyncPage()),
         GoRoute(
           path: '/settings/printers',
           builder: (_, _) => const PrinterSettingsPage(),
@@ -73,36 +81,24 @@ class _AppShell extends StatelessWidget {
   final Widget child;
 
   static const _destinations = <PrimaryNavigationDestination>[
-    PrimaryNavigationDestination(
-      icon: Icons.view_list_outlined,
-      label: 'Templates',
-    ),
-    PrimaryNavigationDestination(
-      icon: Icons.file_upload_outlined,
-      label: 'Import',
-    ),
-    PrimaryNavigationDestination(icon: Icons.home_rounded, label: 'Dashboard'),
+    PrimaryNavigationDestination(icon: Icons.home_outlined, label: 'Home'),
     PrimaryNavigationDestination(
       icon: Icons.inventory_2_outlined,
-      label: 'Records',
+      label: 'Products',
     ),
-    PrimaryNavigationDestination(
-      icon: Icons.local_offer_outlined,
-      label: 'Labels',
-    ),
+    PrimaryNavigationDestination(icon: Icons.print_outlined, label: 'Print'),
   ];
-
-  static const _locations = <String>[
-    '/templates',
-    '/imports',
-    '/',
-    '/records',
-    '/labels',
-  ];
+  static const _locations = <String>['/', '/records', '/printing'];
 
   @override
   Widget build(BuildContext context) {
-    final index = _locations.indexOf(location).clamp(0, _locations.length - 1);
+    final index = switch (location) {
+      '/labels' => 2,
+      '/imports' => 1,
+      '/templates' => 1,
+      _ when location.startsWith('/records/') => 1,
+      _ => _locations.indexOf(location).clamp(0, _locations.length - 1),
+    };
     return Scaffold(
       body: Column(
         children: <Widget>[

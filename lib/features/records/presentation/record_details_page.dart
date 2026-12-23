@@ -199,6 +199,7 @@ class _RecordDetailsPageState extends ConsumerState<RecordDetailsPage> {
       final settings = await LabelPrintSettingsRepository(database).load();
       await DirectLabelPrintService(
         printerProfiles: PrinterProfileRepository(database),
+        labelSettings: LabelPrintSettingsRepository(database),
         printerCatalog: widget.printerCatalog ?? PrinterCatalog(),
       ).print(
         records: <CatalogueRecord>[record],

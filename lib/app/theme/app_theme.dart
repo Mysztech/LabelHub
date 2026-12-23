@@ -1,27 +1,28 @@
 import 'package:flutter/material.dart';
 
 abstract final class AppTheme {
-  static const navy = Color(0xFF121C2A);
-  static const primary = Color(0xFF2D323D);
-  static const accentBlue = Color(0xFF2563EB);
-  static const paleBlueSurface = Color(0xFFEFF6FF);
-  static const paleBlue = Color(0xFFBFDBFE);
-  static const charcoal = Color(0xFF292D2D);
-  static const canvas = Color(0xFFF7F8F6);
-  static const border = Color(0xFFE1E8E4);
-  static const mutedInk = Color(0xFF5F6B65);
+  static const navy = Color(0xFF142338);
+  static const primary = Color(0xFF142338);
+  static const accentBlue = Color(0xFF243B55);
+  static const paleBlueSurface = Color(0xFFE8EEF6);
+  static const paleBlue = Color(0xFFE8EEF6);
+  static const charcoal = Color(0xFF243B55);
+  static const canvas = Color(0xFFF6F8FC);
+  static const border = Color(0xFFD9E1EC);
+  static const mutedInk = Color(0xFF56677C);
 
   static final ThemeData light = ThemeData(
     colorScheme: const ColorScheme.light(
       primary: primary,
       onPrimary: Colors.white,
-      secondary: paleBlue,
-      onSecondary: navy,
+      secondary: accentBlue,
+      onSecondary: Colors.white,
       surface: Colors.white,
       onSurface: navy,
       error: Color(0xFFB3261E),
     ),
     useMaterial3: true,
+    fontFamily: 'Poppins',
     scaffoldBackgroundColor: canvas,
     appBarTheme: const AppBarTheme(centerTitle: false),
     cardTheme: const CardThemeData(

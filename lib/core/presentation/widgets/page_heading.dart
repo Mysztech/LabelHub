@@ -30,7 +30,7 @@ class PageHeading extends StatelessWidget {
         ],
         Text(
           title,
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.w800,
             letterSpacing: -0.5,
           ),
@@ -39,7 +39,7 @@ class PageHeading extends StatelessWidget {
         Text(
           description,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: const Color(0xFF5F6B65),
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
             height: 1.45,
           ),
         ),

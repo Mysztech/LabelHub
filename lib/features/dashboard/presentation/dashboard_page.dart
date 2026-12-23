@@ -6,6 +6,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../core/database/database_provider.dart';
 import '../../../core/presentation/widgets/app_page_content.dart';
 import '../../printing/data/printer_profile_repository.dart';
+import '../../hub_sync/presentation/hub_sign_in_controller.dart';
 import '../../printing/domain/entities/printer_profile.dart';
 import '../../records/data/record_repository.dart';
 import '../../records/domain/entities/catalogue_record.dart';
@@ -87,9 +88,59 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         else if (_loadError != null)
           _DashboardLoadError(onRetry: _loadDashboard)
         else if (_snapshot case final snapshot?) ...<Widget>[
-          _DashboardHero(snapshot: snapshot),
-          const SizedBox(height: 20),
-          _DashboardMetrics(snapshot: snapshot),
+          Text(
+            'What would you like to do?',
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 16),
+          _HomeAction(
+            icon: Icons.print_outlined,
+            title: 'Print Labels',
+            subtitle: 'Select products and print',
+            path: '/printing',
+            primary: true,
+          ),
+          const SizedBox(height: 12),
+          _HomeAction(
+            icon: Icons.upload_file_outlined,
+            title: 'Import Products from File',
+            subtitle: 'Choose a CSV or Excel file',
+            path: '/imports',
+          ),
+          const SizedBox(height: 12),
+          _HomeAction(
+            icon: Icons.add_box_outlined,
+            title: 'Add Product Manually',
+            subtitle: 'Enter one product',
+            path: '/records/add',
+          ),
+          const SizedBox(height: 12),
+          _HomeAction(
+            icon: Icons.print_outlined,
+            title: 'Connect Printer',
+            subtitle: snapshot.defaultPrinter == null
+                ? 'Set up a printer'
+                : 'Default: ${snapshot.defaultPrinter!.name}',
+            path: '/settings/printers',
+          ),
+          const SizedBox(height: 16),
+          Builder(
+            builder: (context) {
+              final session = ref.watch(hubSignInProvider).asData?.value;
+              final outlets = session?.outlets.where(
+                (outlet) => outlet.id == session.selectedOutletId,
+              );
+              final outlet = outlets == null || outlets.isEmpty
+                  ? 'No outlet selected'
+                  : outlets.first.name;
+              return Text(
+                'Outlet: $outlet | ${snapshot.records.length} products',
+                style: Theme.of(context).textTheme.bodySmall,
+              );
+            },
+          ),
           if (snapshot.records.isNotEmpty) ...<Widget>[
             const SizedBox(height: 20),
             _RecentRecordsCard(records: snapshot.recentRecords),
@@ -112,205 +163,44 @@ class _DashboardSnapshot {
   List<CatalogueRecord> get recentRecords => records.take(3).toList();
 }
 
-class _DashboardHero extends StatelessWidget {
-  const _DashboardHero({required this.snapshot});
-
-  final _DashboardSnapshot snapshot;
-
-  @override
-  Widget build(BuildContext context) {
-    final nextStep = _nextStep;
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: AppTheme.navy,
-        borderRadius: BorderRadius.all(Radius.circular(24)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              'WORKSPACE',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: AppTheme.paleBlue,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.1,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Label operations',
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.4,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              nextStep.description,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: const Color(0xFFD3DAE2),
-                height: 1.45,
-              ),
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: () => context.push(nextStep.path),
-              icon: Icon(nextStep.icon),
-              label: Text(nextStep.actionLabel),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.accentBlue,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(0, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  _DashboardNextStep get _nextStep {
-    if (snapshot.records.isEmpty) {
-      return const _DashboardNextStep(
-        description:
-            'Import your product catalogue to make verified records available for label printing.',
-        actionLabel: 'Import products',
-        icon: Icons.file_upload_outlined,
-        path: '/imports',
-      );
-    }
-    if (snapshot.defaultPrinter == null) {
-      return const _DashboardNextStep(
-        description:
-            'Your catalogue is ready. Set a default printer to begin sending labels directly from LabelHub.',
-        actionLabel: 'Set up printer',
-        icon: Icons.settings_outlined,
-        path: '/settings/printers',
-      );
-    }
-    return _DashboardNextStep(
-      description:
-          '${snapshot.records.length} ${_productNoun(snapshot.records.length)} are ready to print with ${snapshot.defaultPrinter!.name}.',
-      actionLabel: 'Prepare labels',
-      icon: Icons.print_outlined,
-      path: '/labels',
-    );
-  }
-}
-
-class _DashboardNextStep {
-  const _DashboardNextStep({
-    required this.description,
-    required this.actionLabel,
+class _HomeAction extends StatelessWidget {
+  const _HomeAction({
     required this.icon,
+    required this.title,
+    required this.subtitle,
     required this.path,
+    this.primary = false,
   });
-
-  final String description;
-  final String actionLabel;
   final IconData icon;
+  final String title;
+  final String subtitle;
   final String path;
-}
-
-class _DashboardMetrics extends StatelessWidget {
-  const _DashboardMetrics({required this.snapshot});
-
-  final _DashboardSnapshot snapshot;
-
+  final bool primary;
   @override
-  Widget build(BuildContext context) {
-    final cards = <Widget>[
-      _DashboardMetricCard(
-        label: 'Catalogue',
-        value: '${snapshot.records.length}',
-        detail:
-            '${snapshot.records.length} ${_productNoun(snapshot.records.length)} ready to label',
-      ),
-      _DashboardMetricCard(
-        label: 'Default printer',
-        value: snapshot.defaultPrinter?.name ?? 'Not configured',
-        detail: snapshot.defaultPrinter == null
-            ? 'Set a printer before your first print run'
-            : 'Ready for direct label printing',
-        isCompactValue: snapshot.defaultPrinter != null,
-      ),
-    ];
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        if (constraints.maxWidth < 600) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[cards[0], const SizedBox(height: 12), cards[1]],
-          );
-        }
-        return Row(
-          children: <Widget>[
-            Expanded(child: cards[0]),
-            const SizedBox(width: 16),
-            Expanded(child: cards[1]),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _DashboardMetricCard extends StatelessWidget {
-  const _DashboardMetricCard({
-    required this.label,
-    required this.value,
-    required this.detail,
-    this.isCompactValue = false,
-  });
-
-  final String label;
-  final String value;
-  final String detail;
-  final bool isCompactValue;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              label.toUpperCase(),
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: AppTheme.accentBlue,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  (isCompactValue
-                          ? Theme.of(context).textTheme.titleLarge
-                          : Theme.of(context).textTheme.headlineSmall)
-                      ?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              detail,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: AppTheme.mutedInk),
-            ),
-          ],
+  Widget build(BuildContext context) => Card(
+    color: primary ? AppTheme.primary : Colors.white,
+    clipBehavior: Clip.antiAlias,
+    child: ListTile(
+      minVerticalPadding: 12,
+      leading: Icon(icon, color: primary ? Colors.white : AppTheme.primary),
+      title: Text(
+        title,
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: primary ? Colors.white : AppTheme.navy,
         ),
       ),
-    );
-  }
+      subtitle: Text(
+        subtitle,
+        style: TextStyle(color: primary ? Colors.white70 : AppTheme.mutedInk),
+      ),
+      trailing: Icon(
+        Icons.chevron_right,
+        color: primary ? Colors.white : AppTheme.mutedInk,
+      ),
+      onTap: () => context.push(path),
+    ),
+  );
 }
 
 class _RecentRecordsCard extends StatelessWidget {
@@ -470,8 +360,6 @@ class _DashboardLoadError extends StatelessWidget {
     );
   }
 }
-
-String _productNoun(int count) => count == 1 ? 'product' : 'products';
 
 String _updatedLabel(DateTime updatedAt) {
   final now = DateTime.now().toUtc();

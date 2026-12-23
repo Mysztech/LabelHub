@@ -3,6 +3,7 @@ import 'package:labelhub/core/printing/label_printer.dart';
 import 'package:labelhub/core/printing/printer_catalog.dart';
 import 'package:labelhub/features/printing/data/printer_test_print_service.dart';
 import 'package:labelhub/features/printing/domain/entities/printer_profile.dart';
+import 'package:labelhub/features/labels/domain/entities/label_paper_size.dart';
 
 void main() {
   test('sends a TSPL test label to the selected Bluetooth printer', () async {
@@ -17,10 +18,13 @@ void main() {
         name: 'WP410',
         address: 'AA:BB:CC:DD:EE:FF',
       ),
+      paper: LabelPaperSize.product40x30,
     );
 
     expect(printer.operations, <String>['connect', 'print']);
     expect(printer.request!.labels.single.barcodeValue, 'TEST-123456');
+    expect(printer.request!.labelWidthMm, 40);
+    expect(printer.request!.labelHeightMm, 30);
   });
 
   test('disconnects after a failed Bluetooth test print', () async {
@@ -38,6 +42,7 @@ void main() {
           name: 'WP410',
           address: 'AA:BB:CC:DD:EE:FF',
         ),
+        paper: LabelPaperSize.compact30x40,
       ),
       throwsA(isA<PrinterTestPrintException>()),
     );

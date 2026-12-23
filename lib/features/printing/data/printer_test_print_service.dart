@@ -1,5 +1,6 @@
 import '../../../core/printing/label_printer.dart';
 import '../../../core/printing/printer_catalog.dart';
+import '../../labels/domain/entities/label_paper_size.dart';
 import '../domain/entities/printer_profile.dart';
 
 /// Sends a small known-good TSPL label so an operator can verify a configured
@@ -10,24 +11,27 @@ class PrinterTestPrintService {
 
   final PrinterCatalog _printerCatalog;
 
-  Future<void> printTestLabel(PrinterProfile profile) async {
+  Future<void> printTestLabel(
+    PrinterProfile profile, {
+    required LabelPaperSize paper,
+  }) async {
     final printer = _printerCatalog.printerFor(profile.connectionType);
     var completed = false;
     try {
       await printer.connect(profile.toDevice());
       final result = await printer.printLabels(
-        const PrintRequest(
+        PrintRequest(
           recordIds: <String>[],
-          labels: <PrintLabelData>[
+          labels: const <PrintLabelData>[
             PrintLabelData(
               primaryText: 'LabelHub test',
-              secondaryText: 'TSPL connection check',
+              secondaryText: 'Connection OK',
               barcodeValue: 'TEST-123456',
               copies: 1,
             ),
           ],
-          labelWidthMm: 50,
-          labelHeightMm: 30,
+          labelWidthMm: paper.widthMm,
+          labelHeightMm: paper.heightMm,
         ),
       );
       if (!result.succeeded) {

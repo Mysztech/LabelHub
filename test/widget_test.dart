@@ -1,5 +1,7 @@
 import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:labelhub/core/presentation/widgets/primary_navigation_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:labelhub/app/app.dart';
 import 'package:labelhub/core/database/app_database.dart';
@@ -21,8 +23,64 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Label operations'), findsOneWidget);
-    expect(find.text('Import products'), findsOneWidget);
+    expect(find.text('Print Labels'), findsOneWidget);
+    expect(find.text('Import Products from File'), findsOneWidget);
     expect(find.byType(DashboardPage), findsOneWidget);
+  });
+  for (final size in [const Size(360, 800), const Size(390, 844)]) {
+    testWidgets('home and navigation fit at $size', (tester) async {
+      final database = await AppDatabase.openForTesting(
+        NativeDatabase.memory(),
+      );
+      addTearDown(database.close);
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWith((Ref ref) async => database),
+          ],
+          child: const LabelHubApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final nav = find.byType(PrimaryNavigationBar);
+      expect(nav, findsOneWidget);
+      expect(tester.getBottomLeft(nav).dy, lessThanOrEqualTo(size.height));
+      for (final label in ['Home', 'Products', 'Print']) {
+        expect(find.text(label), findsWidgets);
+      }
+      for (final label in ['Products', 'Print', 'Home']) {
+        await tester.tap(find.widgetWithText(NavigationDestination, label));
+        await tester.pumpAndSettle();
+        expect(tester.getBottomLeft(nav).dy, lessThanOrEqualTo(size.height));
+        expect(tester.takeException(), isNull, reason: '$label at $size');
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+  testWidgets('Hub sync is accessed through Settings', (tester) async {
+    final database = await AppDatabase.openForTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWith((Ref ref) async => database),
+        ],
+        child: const LabelHubApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(NavigationDestination, 'Sync'), findsNothing);
+    expect(
+      find.widgetWithText(NavigationDestination, 'Settings'),
+      findsNothing,
+    );
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sync from MYSZTECH Hub'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to staging'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

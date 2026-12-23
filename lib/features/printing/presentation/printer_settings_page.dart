@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../app/active_printer_profile_provider.dart';
 import '../../../core/database/database_provider.dart';
+import '../../labels/data/label_print_settings_repository.dart';
 import '../../../core/printing/label_printer.dart';
 import '../../../core/printing/printer_catalog.dart';
 import '../../../core/presentation/widgets/app_page_content.dart';
@@ -196,9 +197,13 @@ class _PrinterSettingsPageState extends ConsumerState<PrinterSettingsPage> {
       _errorMessage = null;
     });
     try {
+      final database = await ref.read(appDatabaseProvider.future);
+      final paper = await LabelPrintSettingsRepository(
+        database,
+      ).loadPaperSize();
       await PrinterTestPrintService(
         printerCatalog: _printerCatalog,
-      ).printTestLabel(profile);
+      ).printTestLabel(profile, paper: paper);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

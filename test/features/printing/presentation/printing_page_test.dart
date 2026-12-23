@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:labelhub/app/theme/app_theme.dart';
 import 'package:labelhub/core/database/app_database.dart';
 import 'package:labelhub/core/database/database_provider.dart';
@@ -10,6 +11,7 @@ import 'package:labelhub/core/printing/printer_catalog.dart';
 import 'package:labelhub/core/printing/tspl_label_command_encoder.dart';
 import 'package:labelhub/features/printing/data/printer_profile_repository.dart';
 import 'package:labelhub/features/printing/presentation/printing_page.dart';
+import 'package:labelhub/features/records/presentation/record_details_page.dart';
 
 void main() {
   late AppDatabase database;
@@ -55,6 +57,123 @@ void main() {
 
   tearDown(() => database.close());
 
+  testWidgets('opens and edits a product while keeping print quantities', (
+    tester,
+  ) async {
+    final router = GoRouter(
+      initialLocation: '/printing',
+      routes: [
+        GoRoute(
+          path: '/printing',
+          builder: (_, _) => const Scaffold(
+            body: PrintingPage(initialRecordCopies: {'record-1': 3}),
+          ),
+        ),
+        GoRoute(
+          path: '/records/:recordId',
+          builder: (_, state) => Scaffold(
+            body: RecordDetailsPage(
+              recordId: state.pathParameters['recordId']!,
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWith((ref) async => database)],
+        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Search products'),
+      'ITEM-1001',
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Barcode: ITEM-1001'), findsOneWidget);
+    await tester.tap(find.text('Blue T-Shirt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Record details'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Item'),
+      'Updated Shirt',
+    );
+    final save = find.text('Save changes');
+    await tester.scrollUntilVisible(
+      save,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Updated Shirt'), findsOneWidget);
+    expect(find.text('1 of 1'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Search products'), findsOneWidget);
+    expect(
+      (await database.recordById('record-1'))!.values['item_name'],
+      'Updated Shirt',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'large local catalogue builds visible rows and keeps selections',
+    (tester) async {
+      await database.saveImportBatch(
+        batchId: 'large-batch',
+        templateId: 'system-product-v1',
+        fileName: 'local.csv',
+        totalRows: 1000,
+        validRows: 1000,
+        invalidRows: 0,
+        records: [
+          for (var i = 0; i < 1000; i++)
+            DatabaseRecordInsert(
+              id: 'bulk-$i',
+              reference: 'SKU-$i',
+              barcodeValue: 'BC-$i',
+              values: {'item_name': 'Product $i'},
+            ),
+        ],
+      );
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWith((ref) async => database),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: const PrintingPage(initialRecordIds: ['bulk-999']),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ListTile).evaluate().length, lessThan(20));
+      final search = find.widgetWithText(TextField, 'Search products');
+      await tester.enterText(search, 'SKU-999');
+      await tester.pumpAndSettle();
+      expect(find.text('Product 999'), findsOneWidget);
+      expect(find.text('1 of 1001'), findsOneWidget);
+      await tester.enterText(search, 'no such product');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No matching products. Try another search.'),
+        findsOneWidget,
+      );
+      await tester.enterText(search, 'SKU-999');
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 1001'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('fits print controls into a compact phone layout', (
     WidgetTester tester,
   ) async {
@@ -79,6 +198,7 @@ void main() {
       find.text('Set the quantity for each product you want to print.'),
       findsOneWidget,
     );
+    await _goToReview(tester);
     expect(find.text('Print Configuration'), findsOneWidget);
     expect(find.text('Ready to print'), findsNothing);
     expect(find.text('Technical output details'), findsNothing);
@@ -107,6 +227,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await _goToReview(tester);
     final printButton = find.widgetWithText(FilledButton, 'Print 1 label');
     await tester.ensureVisible(printButton);
     await tester.pumpAndSettle();
@@ -139,6 +260,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _goToReview(tester);
     final button = find.widgetWithText(FilledButton, 'Print 1 label');
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
@@ -188,6 +310,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _goToReview(tester);
     final button = find.widgetWithText(FilledButton, 'Print 1 label');
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
@@ -224,6 +347,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await _goToReview(tester);
+    await tester.ensureVisible(find.text('Calibrate label media'));
     await tester.tap(find.text('Calibrate label media'));
     await tester.pumpAndSettle();
 
@@ -266,6 +391,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await _goToReview(tester);
     final printButton = find.widgetWithText(FilledButton, 'Print 1 label');
     await tester.ensureVisible(printButton);
     await tester.tap(printButton);
@@ -294,9 +420,25 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await _goToReview(tester);
     expect(find.widgetWithText(FilledButton, 'Print 3 labels'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+}
+
+Future<void> _goToReview(WidgetTester tester) async {
+  final next = find.textContaining('Next: Choose label');
+  await tester.scrollUntilVisible(
+    next,
+    300,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.tap(next);
+  await tester.pumpAndSettle();
+  final review = find.text('Next: Review and print');
+  await tester.ensureVisible(review);
+  await tester.tap(review);
+  await tester.pumpAndSettle();
 }
 
 class _FakeTsplPrinter implements LabelPrinter, TsplMediaCalibratingPrinter {

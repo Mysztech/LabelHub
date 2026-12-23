@@ -43,6 +43,7 @@ class PrintingPage extends ConsumerStatefulWidget {
 class _PrintingPageState extends ConsumerState<PrintingPage> {
   late final PrinterCatalog _printerCatalog;
   final Map<String, int> _recordCopies = <String, int>{};
+  final _searchController = TextEditingController();
   List<PrinterDevice> _availablePrinters = const <PrinterDevice>[];
   List<CatalogueRecord> _records = const <CatalogueRecord>[];
   Object? _loadError;
@@ -50,6 +51,10 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
   bool _isLoading = true;
   bool _isCalibratingMedia = false;
   bool _isPrinting = false;
+  int _step = 0;
+  bool _settingsLoaded = false;
+  bool _printSucceeded = false;
+  String _productSearch = '';
   LabelLayout _layout = productLabelLayout;
   PrinterDevice? _selectedPrinter;
   late String _primaryFieldKey;
@@ -73,6 +78,17 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openRecord(CatalogueRecord record) async {
+    await context.push('/records/${Uri.encodeComponent(record.id)}');
+    if (mounted) await _load();
+  }
+
   List<CatalogueRecord> get _selectedRecords => _records
       .where((CatalogueRecord record) => (_recordCopies[record.id] ?? 0) > 0)
       .toList();
@@ -87,7 +103,7 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
     });
     try {
       final database = await ref.read(appDatabaseProvider.future);
-      final defaultSettings = widget.initialLayoutId == null
+      final defaultSettings = !_settingsLoaded && widget.initialLayoutId == null
           ? await LabelPrintSettingsRepository(database).load()
           : null;
       final printerProfiles = PrinterProfileRepository(database);
@@ -108,11 +124,10 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
           _primaryFieldKey = defaultSettings.primaryFieldKey;
           _secondaryFieldKey = defaultSettings.secondaryFieldKey;
         }
+        _settingsLoaded = true;
         _records = records;
-        _recordCopies.removeWhere(
-          (String id, _) =>
-              !_records.any((CatalogueRecord record) => record.id == id),
-        );
+        final recordIds = _records.map((record) => record.id).toSet();
+        _recordCopies.removeWhere((String id, _) => !recordIds.contains(id));
         _availablePrinters = profiles
             .map((PrinterProfile profile) => profile.toDevice())
             .toList();
@@ -165,12 +180,14 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
     setState(() {
       _isPrinting = true;
       _printError = null;
+      _printSucceeded = false;
     });
 
     try {
       final database = await ref.read(appDatabaseProvider.future);
       await DirectLabelPrintService(
         printerProfiles: PrinterProfileRepository(database),
+        labelSettings: LabelPrintSettingsRepository(database),
         printerCatalog: _printerCatalog,
       ).print(
         records: records,
@@ -179,12 +196,11 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
         primaryFieldKey: _primaryFieldKey,
         secondaryFieldKey: _secondaryFieldKey,
       );
-      await _load();
+      if (mounted) setState(() => _printSucceeded = true);
     } on Exception catch (error) {
       if (mounted) {
         setState(() => _printError = _errorMessage(error));
       }
-      await _load();
     } finally {
       if (mounted) {
         setState(() => _isPrinting = false);
@@ -204,6 +220,7 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
       final database = await ref.read(appDatabaseProvider.future);
       await DirectLabelPrintService(
         printerProfiles: PrinterProfileRepository(database),
+        labelSettings: LabelPrintSettingsRepository(database),
         printerCatalog: _printerCatalog,
       ).calibrateMedia(layout: _layout);
     } on Exception catch (error) {
@@ -243,82 +260,151 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
 
   @override
   Widget build(BuildContext context) {
-    return AppPageContent(
-      children: <Widget>[
-        PageHeading(
-          eyebrow: 'Output',
-          title: 'Print labels',
-          description: 'Review the labels, choose where they go, then print.',
-        ),
-        const SizedBox(height: 20),
-        if (_isLoading)
-          const _PrintingLoadingPanel()
-        else if (_loadError != null)
-          _PrintingLoadError(onRetry: _load)
-        else if (_records.isEmpty)
-          _NoRecordsToPrint(onImport: () => context.push('/imports'))
-        else ...<Widget>[
-          LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              final selector = _RecordSelectionList(
+    return Material(
+      color: Colors.transparent,
+      child: AppPageContent(
+        children: <Widget>[
+          PageHeading(
+            eyebrow: 'Output',
+            title: 'Print labels',
+            description:
+                'Select products, choose a label, then review your print.',
+          ),
+          const SizedBox(height: 20),
+          if (_isLoading)
+            const _PrintingLoadingPanel()
+          else if (_loadError != null)
+            _PrintingLoadError(onRetry: _load)
+          else if (_records.isEmpty)
+            _NoRecordsToPrint(onImport: () => context.push('/imports'))
+          else ...<Widget>[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (var i = 0; i < 3; i++)
+                  Chip(
+                    label: Text(['1. Products', '2. Label', '3. Review'][i]),
+                    backgroundColor: i == _step
+                        ? AppTheme.paleBlue
+                        : Colors.white,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (_step == 0) ...[
+              _RecordSelectionList(
                 records: _records,
                 recordCopies: _recordCopies,
+                search: _productSearch,
+                searchController: _searchController,
+                onOpenRecord: _openRecord,
+                onSearchChanged: (value) =>
+                    setState(() => _productSearch = value),
                 onUpdateCopies: _updateCopies,
-                onSelectAll: () {
-                  setState(() {
-                    for (final record in _records) {
-                      if (!_recordCopies.containsKey(record.id) ||
-                          _recordCopies[record.id]! <= 0) {
-                        _recordCopies[record.id] = 1;
-                      }
-                    }
-                    _printError = null;
-                  });
+                onSelectAll: () => setState(() {
+                  for (final record in _records) {
+                    _recordCopies.putIfAbsent(record.id, () => 1);
+                  }
+                }),
+                onClearSelection: () => setState(_recordCopies.clear),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: _selectedRecords.isEmpty
+                    ? null
+                    : () => setState(() => _step = 1),
+                child: Text(
+                  'Next: Choose label (${_selectedRecords.length} selected)',
+                ),
+              ),
+            ] else if (_step == 1) ...[
+              Text(
+                'Choose label',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<LabelLayout>(
+                initialValue: _layout,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Label and paper size',
+                ),
+                items: [
+                  for (final layout in productLabelLayouts)
+                    DropdownMenuItem(
+                      value: layout,
+                      child: Text(
+                        '${layout.name} - ${layout.widthMm.toStringAsFixed(0)} x ${layout.heightMm.toStringAsFixed(0)} mm',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (layout) {
+                  if (layout != null) setState(() => _layout = layout);
                 },
-                onClearSelection: () {
-                  setState(() {
-                    _recordCopies.clear();
-                    _printError = null;
-                  });
-                },
-              );
-              final totalLabels = _recordCopies.values.fold<int>(
-                0,
-                (sum, count) => sum + count,
-              );
-              final configuration = _PrintConfigurationCard(
-                totalLabels: totalLabels,
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => setState(() => _step = 2),
+                child: const Text('Next: Review and print'),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _step = 0),
+                child: const Text('Back to products'),
+              ),
+            ] else ...[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Review your print',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 12),
+                      Text('Products: ${_selectedRecords.length}'),
+                      Text(
+                        'Total labels: ${_recordCopies.values.fold<int>(0, (sum, count) => sum + count)}',
+                      ),
+                      Text(
+                        'Label: ${_layout.name} - ${_layout.widthMm.toStringAsFixed(0)} x ${_layout.heightMm.toStringAsFixed(0)} mm',
+                      ),
+                      Text(
+                        'Printer: ${_selectedPrinter?.name ?? 'Not set up'}',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (_printSucceeded) const Text('Labels sent to the printer.'),
+              _PrintConfigurationCard(
+                totalLabels: _recordCopies.values.fold<int>(
+                  0,
+                  (sum, count) => sum + count,
+                ),
                 hasDefaultPrinter: _selectedPrinter != null,
                 isPrinting: _isPrinting,
                 isCalibratingMedia: _isCalibratingMedia,
                 errorMessage: _printError,
                 onManageProfiles: _managePrinterProfiles,
                 onCalibrate: _selectedPrinter == null ? null : _calibrateMedia,
-                onPrint: _recordCopies.isEmpty || _selectedPrinter == null
+                onPrint: _selectedRecords.isEmpty || _selectedPrinter == null
                     ? null
                     : _print,
-              );
-              if (constraints.maxWidth >= 840) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Expanded(flex: 4, child: selector),
-                    const SizedBox(width: 20),
-                    Expanded(flex: 5, child: configuration),
-                  ],
-                );
-              }
-              return Column(
-                children: <Widget>[
-                  selector,
-                  const SizedBox(height: 16),
-                  configuration,
-                ],
-              );
-            },
-          ),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _step = 1),
+                child: const Text('Back to label'),
+              ),
+            ],
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -327,6 +413,10 @@ class _RecordSelectionList extends StatelessWidget {
   const _RecordSelectionList({
     required this.records,
     required this.recordCopies,
+    required this.search,
+    required this.searchController,
+    required this.onOpenRecord,
+    required this.onSearchChanged,
     required this.onUpdateCopies,
     required this.onSelectAll,
     required this.onClearSelection,
@@ -334,6 +424,10 @@ class _RecordSelectionList extends StatelessWidget {
 
   final List<CatalogueRecord> records;
   final Map<String, int> recordCopies;
+  final String search;
+  final TextEditingController searchController;
+  final ValueChanged<CatalogueRecord> onOpenRecord;
+  final ValueChanged<String> onSearchChanged;
   final void Function(CatalogueRecord record, int copies) onUpdateCopies;
   final VoidCallback onSelectAll;
   final VoidCallback onClearSelection;
@@ -341,6 +435,17 @@ class _RecordSelectionList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selectedCount = recordCopies.values.where((c) => c > 0).length;
+    final query = search.trim().toLowerCase();
+    final visibleRecords = query.isEmpty
+        ? records
+        : records
+              .where(
+                (record) =>
+                    record.name.toLowerCase().contains(query) ||
+                    record.reference.toLowerCase().contains(query) ||
+                    record.barcodeValue.toLowerCase().contains(query),
+              )
+              .toList();
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -373,6 +478,22 @@ class _RecordSelectionList extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Text('Tap a product to view or edit its details.'),
+            ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                controller: searchController,
+                onChanged: onSearchChanged,
+                decoration: const InputDecoration(
+                  labelText: 'Search products',
+                  prefixIcon: Icon(Icons.search),
+                ),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Wrap(
@@ -393,65 +514,81 @@ class _RecordSelectionList extends StatelessWidget {
               ),
             ),
             const Divider(),
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: records.length,
-              separatorBuilder: (context, index) =>
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-              itemBuilder: (context, index) {
-                final record = records[index];
-                final copies = recordCopies[record.id] ?? 0;
-                final isSelected = copies > 0;
-                return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  title: Text(
-                    record.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.normal,
-                    ),
-                  ),
-                  subtitle: Text(
-                    '${record.reference} · ${record.barcodeValue}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.remove_circle_outline),
-                        color: isSelected
-                            ? Theme.of(context).colorScheme.primary
-                            : Theme.of(context).disabledColor,
-                        onPressed: isSelected
-                            ? () => onUpdateCopies(record, copies - 1)
-                            : null,
+            if (visibleRecords.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('No matching products. Try another search.'),
+              )
+            else
+              SizedBox(
+                height: (visibleRecords.length * 80.0).clamp(0.0, 320.0),
+                child: ListView.separated(
+                  itemCount: visibleRecords.length,
+                  separatorBuilder: (context, index) =>
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                  itemBuilder: (context, index) {
+                    final record = visibleRecords[index];
+                    final copies = recordCopies[record.id] ?? 0;
+                    final isSelected = copies > 0;
+                    return ListTile(
+                      key: ValueKey(record.id),
+                      onTap: () => onOpenRecord(record),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
                       ),
-                      _QuantityEditor(
-                        copies: copies,
-                        isSelected: isSelected,
-                        onChanged: (int newCopies) {
-                          onUpdateCopies(record, newCopies);
-                        },
+                      title: Text(
+                        record.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: isSelected
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.add_circle_outline),
-                        color: Theme.of(context).colorScheme.primary,
-                        onPressed: () => onUpdateCopies(record, copies + 1),
+                      subtitle: Text(
+                        [
+                          if (record.reference.trim().isNotEmpty)
+                            'SKU: ${record.reference}',
+                          if (record.barcodeValue.trim().isNotEmpty)
+                            'Barcode: ${record.barcodeValue}',
+                          if (record.values['price']?.trim().isNotEmpty == true)
+                            'Price: ${record.values['price']}',
+                        ].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ],
-                  ),
-                );
-              },
-            ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.remove_circle_outline),
+                            color: isSelected
+                                ? Theme.of(context).colorScheme.primary
+                                : Theme.of(context).disabledColor,
+                            onPressed: isSelected
+                                ? () => onUpdateCopies(record, copies - 1)
+                                : null,
+                          ),
+                          _QuantityEditor(
+                            copies: copies,
+                            isSelected: isSelected,
+                            onChanged: (int newCopies) {
+                              onUpdateCopies(record, newCopies);
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.add_circle_outline),
+                            color: Theme.of(context).colorScheme.primary,
+                            onPressed: () => onUpdateCopies(record, copies + 1),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
           ],
         ),
       ),
@@ -650,19 +787,23 @@ class _NoRecordsToPrint extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'Import records before printing',
+              'Add products before printing',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
             const Text(
-              'Imported records are ready to select and print.',
+              'Import a file or add a product manually.',
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: onImport,
               icon: const Icon(Icons.file_upload_outlined),
-              label: const Text('Import CSV'),
+              label: const Text('Import products from file'),
+            ),
+            TextButton(
+              onPressed: () => context.push('/records/add'),
+              child: const Text('Add product manually'),
             ),
           ],
         ),

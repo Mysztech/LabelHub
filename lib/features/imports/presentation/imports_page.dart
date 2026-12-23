@@ -11,7 +11,6 @@ import '../../../core/presentation/widgets/page_heading.dart';
 import '../../../core/validation/import_validation_service.dart';
 import '../../templates/domain/entities/import_template.dart';
 import '../../templates/presentation/active_product_template_provider.dart';
-import '../../hub_sync/presentation/hub_sync_card.dart';
 import '../data/import_parser.dart';
 import '../data/import_repository.dart';
 
@@ -156,12 +155,10 @@ class _ImportsPageState extends ConsumerState<ImportsPage> {
       children: <Widget>[
         const PageHeading(
           eyebrow: 'Product catalogue',
-          title: 'Import data',
+          title: 'Import products from file',
           description:
               'Bring in a product spreadsheet, check every row, then add only valid records to your catalogue.',
         ),
-        const SizedBox(height: 20),
-        const HubSyncCard(),
         const SizedBox(height: 20),
         if (template == null)
           _TemplateLoadingOrError(hasError: templateState.hasError)

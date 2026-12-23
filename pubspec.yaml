@@ -37,11 +37,17 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Poppins
+      fonts:
+        - asset: assets/Poppins-Regular.ttf
+        - asset: assets/Poppins-SemiBold.ttf
+          weight: 600
   assets:
-    - assets/labelHub_banner.png
+    - assets/logo_baru.jpg
 
 # Generate Android launcher assets with:
 # dart run flutter_launcher_icons
 flutter_launcher_icons:
   android: true
-  image_path: assets/labelHub_icon.png
+  image_path: assets/logo_baru.jpg

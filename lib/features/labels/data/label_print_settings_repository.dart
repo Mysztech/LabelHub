@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../../core/database/app_database.dart';
 import '../../templates/data/builtin_templates.dart';
 import '../domain/entities/label_layout.dart';
+import '../domain/entities/label_paper_size.dart';
 
 typedef LabelPrintSettings = ({
   LabelLayout layout,
@@ -15,6 +16,10 @@ class LabelPrintSettingsRepository {
 
   final AppDatabase _database;
   static const _key = 'default_label_print_settings';
+  Future<LabelPaperSize> loadPaperSize() async {
+    final layout = (await load()).layout;
+    return LabelPaperSize.values.firstWhere((size) => size.supports(layout));
+  }
 
   Future<LabelPrintSettings> load() async {
     final value = await _database.metadataValue(_key);

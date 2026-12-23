@@ -51,6 +51,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Physical label size'), findsNothing);
+    expect(find.text('Label size'), findsOneWidget);
+    expect(
+      find.textContaining('Wide product label · 58 × 40 mm'),
+      findsOneWidget,
+    );
     expect(find.text('1. Label content'), findsOneWidget);
     expect(find.text('2. General preview'), findsOneWidget);
     expect(find.text('DEMO-123456'), findsOneWidget);
@@ -74,6 +80,7 @@ void main() {
         .byType(DropdownButtonFormField<String>)
         .at(1);
     await tester.ensureVisible(secondLineSelector);
+    await tester.pumpAndSettle();
     await tester.tap(secondLineSelector);
     await tester.pumpAndSettle();
 

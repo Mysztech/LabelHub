@@ -63,13 +63,12 @@ void main() {
     await tester.pumpWidget(_dashboardHarness(database));
     await tester.pumpAndSettle();
 
-    expect(find.text('Label operations'), findsOneWidget);
-    expect(find.text('Prepare labels'), findsOneWidget);
-    expect(find.text('2 products ready to label'), findsOneWidget);
-    expect(find.text('Warehouse ZYWELL'), findsOneWidget);
-    expect(find.text('Zebra T-Shirt'), findsOneWidget);
-    expect(find.text('Blue Hoodie'), findsOneWidget);
-    expect(find.text('Labels Printed per Day'), findsNothing);
+    expect(find.text('Print Labels'), findsOneWidget);
+    expect(find.text('Sync from MYSZTECH Hub'), findsNothing);
+    expect(find.text('Import Products from File'), findsOneWidget);
+    await tester.ensureVisible(find.text('Connect Printer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Default: Warehouse ZYWELL'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -79,8 +78,8 @@ void main() {
     await tester.pumpWidget(_dashboardHarness(database));
     await tester.pumpAndSettle();
 
-    expect(find.text('Import products'), findsOneWidget);
-    expect(find.text('Not configured'), findsOneWidget);
+    expect(find.text('Import Products from File'), findsOneWidget);
+    expect(find.text('Set up a printer'), findsOneWidget);
     expect(find.text('Recently updated'), findsNothing);
     expect(tester.takeException(), isNull);
   });

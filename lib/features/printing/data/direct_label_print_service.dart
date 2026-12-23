@@ -2,6 +2,7 @@ import '../../../core/printing/label_printer.dart';
 import '../../../core/printing/printer_catalog.dart';
 import '../../../core/utilities/text_utils.dart';
 import '../../labels/domain/entities/label_layout.dart';
+import '../../labels/data/label_print_settings_repository.dart';
 import '../../records/domain/entities/catalogue_record.dart';
 import '../domain/entities/printer_profile.dart';
 import 'printer_profile_repository.dart';
@@ -14,15 +15,19 @@ class DirectLabelPrintService {
   DirectLabelPrintService({
     required PrinterProfileRepository printerProfiles,
     required PrinterCatalog printerCatalog,
+    required LabelPrintSettingsRepository labelSettings,
   }) : _printerProfiles = printerProfiles,
-       _printerCatalog = printerCatalog;
+       _printerCatalog = printerCatalog,
+       _labelSettings = labelSettings;
 
   final PrinterProfileRepository _printerProfiles;
   final PrinterCatalog _printerCatalog;
+  final LabelPrintSettingsRepository _labelSettings;
 
   /// Measures the installed media only when the operator explicitly requests
   /// it. Calibration feeds labels and must not run as part of every job.
-  Future<void> calibrateMedia({required LabelLayout layout}) async {
+  Future<void> calibrateMedia({LabelLayout? layout}) async {
+    final selectedLayout = layout ?? (await _labelSettings.load()).layout;
     final selectedProfile = await _defaultProfile();
     final selectedPrinter = selectedProfile.toDevice();
     final printer = _printerCatalog.printerFor(selectedProfile.connectionType);
@@ -36,8 +41,8 @@ class DirectLabelPrintService {
       final calibratingPrinter = printer as TsplMediaCalibratingPrinter;
       await printer.connect(selectedPrinter);
       final result = await calibratingPrinter.calibrateTsplMedia(
-        widthMm: layout.widthMm,
-        heightMm: layout.heightMm,
+        widthMm: selectedLayout.widthMm,
+        heightMm: selectedLayout.heightMm,
       );
       if (!result.succeeded) {
         throw DirectLabelPrintException(
