@@ -95,6 +95,28 @@ void main() {
     expect(find.textContaining('Select an outlet to fetch'), findsOneWidget);
     final button = tester.widget<OutlinedButton>(find.byType(OutlinedButton));
     expect(button.onPressed, isNull);
+    expect(
+      tester
+          .widget<TextField>(
+            find.descendant(
+              of: find.widgetWithText(TextFormField, 'License key'),
+              matching: find.byType(TextField),
+            ),
+          )
+          .obscureText,
+      isFalse,
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.descendant(
+              of: find.widgetWithText(TextFormField, 'Password'),
+              matching: find.byType(TextField),
+            ),
+          )
+          .obscureText,
+      isTrue,
+    );
   });
 
   testWidgets('fetches a preview for the selected outlet', (tester) async {
@@ -129,8 +151,8 @@ void main() {
       find.widgetWithText(TextFormField, 'License key'),
       '12345678901234567890',
     );
-    await tester.ensureVisible(find.text('Sign in to staging'));
-    await tester.tap(find.text('Sign in to staging'));
+    await tester.ensureVisible(find.text('Sign in'));
+    await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
     expect(transport.licenseKeys, [
       '12345-67890-12345-67890',
@@ -187,8 +209,8 @@ void main() {
       find.widgetWithText(TextFormField, 'License key'),
       '12345-678',
     );
-    await tester.ensureVisible(find.text('Sign in to staging'));
-    await tester.tap(find.text('Sign in to staging'));
+    await tester.ensureVisible(find.text('Sign in'));
+    await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a complete 20-digit license key.'), findsOneWidget);
     expect(transport.licenseKeys, isEmpty);

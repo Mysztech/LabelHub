@@ -26,6 +26,16 @@ void main() {
     expect(find.text('Print Labels'), findsOneWidget);
     expect(find.text('Import Products from File'), findsOneWidget);
     expect(find.byType(DashboardPage), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Image &&
+            widget.image is AssetImage &&
+            (widget.image as AssetImage).assetName ==
+                'assets/internal_logo.png',
+      ),
+      findsOneWidget,
+    );
   });
   for (final size in [const Size(360, 800), const Size(390, 844)]) {
     testWidgets('home and navigation fit at $size', (tester) async {
@@ -59,7 +69,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
-  testWidgets('Hub sync is accessed through Settings', (tester) async {
+  testWidgets('Hub sync is accessed from Home', (tester) async {
     final database = await AppDatabase.openForTesting(NativeDatabase.memory());
     addTearDown(database.close);
     await tester.pumpWidget(
@@ -76,11 +86,9 @@ void main() {
       find.widgetWithText(NavigationDestination, 'Settings'),
       findsNothing,
     );
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Sync from MYSZTECH Hub'));
     await tester.pumpAndSettle();
-    expect(find.text('Sign in to staging'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

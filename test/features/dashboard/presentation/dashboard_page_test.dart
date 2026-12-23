@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:labelhub/app/theme/app_theme.dart';
@@ -64,7 +65,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Print Labels'), findsOneWidget);
-    expect(find.text('Sync from MYSZTECH Hub'), findsNothing);
+    expect(find.text('Sync from MYSZTECH Hub'), findsOneWidget);
     expect(find.text('Import Products from File'), findsOneWidget);
     await tester.ensureVisible(find.text('Connect Printer'));
     await tester.pumpAndSettle();
@@ -82,6 +83,34 @@ void main() {
     expect(find.text('Set up a printer'), findsOneWidget);
     expect(find.text('Recently updated'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opens the Mysztech POS Play Store listing', (tester) async {
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    MethodCall? launch;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      launch = call;
+      return true;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await tester.pumpWidget(_dashboardHarness(database));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Install from Play Store'));
+    await tester.pumpAndSettle();
+    expect(launch?.method, 'launch');
+    expect(
+      launch?.arguments['url'],
+      'https://play.google.com/store/apps/details?id=com.pos.mts',
+    );
+    expect(launch?.arguments['useWebView'], false);
   });
 }
 

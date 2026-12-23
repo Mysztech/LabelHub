@@ -16,7 +16,7 @@ class PagesTransport implements HubTransport {
     String? token,
     Map<String, String> headers = const {},
   }) async {
-    expect(uri.host, 'mts-pos-staging.laravel.cloud');
+    expect(uri.host, 'mysztech.com');
     expect(uri.path, '/api/v2/items/list');
     expect(method, 'GET');
     expect(headers['outlet-id'], 'outlet-42');

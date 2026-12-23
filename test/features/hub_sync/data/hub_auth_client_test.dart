@@ -35,6 +35,7 @@ void main() {
     final company = await client.validateLicense('key');
     expect(company.id, 'COMPANY_ID');
     expect(company.name, 'MYSZTECH DEVELOPER');
+    expect(transport.uri!.host, 'mysztech.com');
     expect(transport.uri!.path, '/api/v2/validate-license-key');
     expect(jsonDecode(transport.body!)['license_key'], 'key');
     transport.response = const HubResponse(
@@ -52,7 +53,7 @@ void main() {
     );
   });
   test(
-    'signs in against staging and verifies user with bearer token',
+    'signs in against production and verifies user with bearer token',
     () async {
       final transport = FakeTransport(
         const HubResponse(
@@ -66,14 +67,12 @@ void main() {
         password: 'password',
         licenseKey: 'license',
       );
-      expect(
-        transport.uri.toString(),
-        'https://mts-pos-staging.laravel.cloud/api/v2/login',
-      );
+      expect(transport.uri.toString(), 'https://mysztech.com/api/v2/login');
       expect(jsonDecode(transport.body!)['license_key'], 'license');
       transport.response = const HubResponse(200, '{"id":1,"name":"Test"}');
       expect((await client.verifyUser(token))['id'], 1);
       expect(transport.uri!.path, '/api/user');
+      expect(transport.uri!.host, 'mysztech.com');
       expect(transport.token, 'test-token');
     },
   );

@@ -4,6 +4,7 @@ abstract final class AppTheme {
   static const navy = Color(0xFF142338);
   static const primary = Color(0xFF142338);
   static const accentBlue = Color(0xFF243B55);
+  static const navyGradient = LinearGradient(colors: [primary, accentBlue]);
   static const paleBlueSurface = Color(0xFFE8EEF6);
   static const paleBlue = Color(0xFFE8EEF6);
   static const charcoal = Color(0xFF243B55);

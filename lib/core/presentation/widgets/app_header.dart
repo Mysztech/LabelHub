@@ -119,7 +119,7 @@ class _HeaderBrand extends StatelessWidget {
       image: true,
       label: 'LabelHub',
       child: Image.asset(
-        'assets/logo_baru.jpg',
+        'assets/internal_logo.png',
         width: 44,
         height: 44,
         fit: BoxFit.contain,

@@ -47,20 +47,6 @@ class SettingsPage extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             minVerticalPadding: 16,
-            leading: const Icon(Icons.sync),
-            title: const Text('Sync from MYSZTECH Hub'),
-            subtitle: const Text(
-              'Connect your account and sync outlet products.',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.push('/settings/hub'),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            minVerticalPadding: 16,
             leading: const Icon(Icons.tune_outlined),
             title: const Text('Product fields and templates'),
             subtitle: const Text(

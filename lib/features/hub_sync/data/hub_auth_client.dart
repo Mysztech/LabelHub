@@ -2,15 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// Authentication against the staging service. Tokens remain in memory.
+import 'hub_api.dart';
+
+/// Authentication against Hub. Tokens remain in memory.
 class HubAuthClient {
   HubAuthClient({HubTransport? transport})
     : _transport = transport ?? IoHubTransport();
 
   final HubTransport _transport;
-  static final Uri _base = Uri.parse(
-    'https://mts-pos-staging.laravel.cloud/api/',
-  );
+  static final Uri _base = HubApi.base;
 
   Future<HubCompany> validateLicense(String licenseKey) async {
     final response = await _transport.request(

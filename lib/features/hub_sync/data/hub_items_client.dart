@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'hub_api.dart';
 import 'hub_auth_client.dart';
 
 /// Reads the verified page-based item response. This does not establish scope.
@@ -7,9 +8,7 @@ class HubItemsClient {
   HubItemsClient({HubTransport? transport})
     : _transport = transport ?? IoHubTransport();
   final HubTransport _transport;
-  static final _endpoint = Uri.parse(
-    'https://mts-pos-staging.laravel.cloud/api/v2/items/list',
-  );
+  static final _endpoint = HubApi.base.resolve('v2/items/list');
 
   Future<List<Map<String, dynamic>>> fetchAll(
     String token, {

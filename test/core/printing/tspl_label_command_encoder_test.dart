@@ -26,6 +26,10 @@ void main() {
     );
     expect(commands('Teh Tarik'), contains('TEXT 24,12,"4",0,1,1,"Teh Tarik"'));
     expect(commands('seven up'), contains('TEXT 24,12,"4",0,1,1,"seven up"'));
+    expect(
+      commands('Mineral Water (500ml)'),
+      contains('TEXT 24,12,"4",0,1,1,"Mineral Water (500ml)"'),
+    );
     const longName = 'MIGHTY WHITE MUFFIN CHOCO CHIPS 70G';
     final longCommands = commands(longName);
     final nameLines = RegExp(r'TEXT 24,\d+,"[2-4]",0,1,1,"([^"]*)"')

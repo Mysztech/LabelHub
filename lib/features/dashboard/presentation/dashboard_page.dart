@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/database/database_provider.dart';
@@ -96,6 +97,16 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           ),
           const SizedBox(height: 16),
           _HomeAction(
+            icon: Icons.sync,
+            title: 'Sync from MYSZTECH Hub',
+            subtitle: 'Connect your account and sync outlet products',
+            path: '/settings/hub',
+            sync: true,
+          ),
+          const SizedBox(height: 12),
+          const _InstallMysztechLink(),
+          const SizedBox(height: 16),
+          _HomeAction(
             icon: Icons.print_outlined,
             title: 'Print Labels',
             subtitle: 'Select products and print',
@@ -151,6 +162,54 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   }
 }
 
+class _InstallMysztechLink extends StatelessWidget {
+  const _InstallMysztechLink();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        "Don't have a MYSZTECH account?",
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: AppTheme.navy,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      const SizedBox(height: 8),
+      Container(
+        decoration: const BoxDecoration(
+          gradient: AppTheme.navyGradient,
+          borderRadius: BorderRadius.all(Radius.circular(12)),
+        ),
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: Colors.transparent),
+          onPressed: () => _openPlayStore(context),
+          icon: const Icon(Icons.file_download_outlined),
+          label: const Text('Install from Play Store'),
+        ),
+      ),
+    ],
+  );
+
+  Future<void> _openPlayStore(BuildContext context) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        Uri.parse('https://play.google.com/store/apps/details?id=com.pos.mts'),
+        mode: LaunchMode.externalApplication,
+      );
+    } on Exception {
+      opened = false;
+    }
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open Google Play.')),
+      );
+    }
+  }
+}
+
 class _DashboardSnapshot {
   const _DashboardSnapshot({
     required this.records,
@@ -170,35 +229,57 @@ class _HomeAction extends StatelessWidget {
     required this.subtitle,
     required this.path,
     this.primary = false,
+    this.sync = false,
   });
   final IconData icon;
   final String title;
   final String subtitle;
   final String path;
   final bool primary;
+  final bool sync;
   @override
   Widget build(BuildContext context) => Card(
     color: primary ? AppTheme.primary : Colors.white,
     clipBehavior: Clip.antiAlias,
-    child: ListTile(
-      minVerticalPadding: 12,
-      leading: Icon(icon, color: primary ? Colors.white : AppTheme.primary),
-      title: Text(
-        title,
-        style: TextStyle(
-          fontWeight: FontWeight.w600,
-          color: primary ? Colors.white : AppTheme.navy,
+    child: Ink(
+      decoration: sync
+          ? const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFFFF6D2D), Color(0xFFFF9800)],
+              ),
+            )
+          : primary
+          ? const BoxDecoration(gradient: AppTheme.navyGradient)
+          : null,
+      child: ListTile(
+        minVerticalPadding: 12,
+        leading: Icon(
+          icon,
+          color: primary || sync ? Colors.white : AppTheme.primary,
         ),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: primary || sync ? Colors.white : AppTheme.navy,
+          ),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(
+            color: sync
+                ? Colors.white
+                : primary
+                ? Colors.white70
+                : AppTheme.mutedInk,
+          ),
+        ),
+        trailing: Icon(
+          Icons.chevron_right,
+          color: primary || sync ? Colors.white : AppTheme.mutedInk,
+        ),
+        onTap: () => context.push(path),
       ),
-      subtitle: Text(
-        subtitle,
-        style: TextStyle(color: primary ? Colors.white70 : AppTheme.mutedInk),
-      ),
-      trailing: Icon(
-        Icons.chevron_right,
-        color: primary ? Colors.white : AppTheme.mutedInk,
-      ),
-      onTap: () => context.push(path),
     ),
   );
 }

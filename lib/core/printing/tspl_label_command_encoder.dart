@@ -462,7 +462,8 @@ class TsplLabelCommandEncoder {
     if (dateCount == 0) {
       final heightDots = (request.labelHeightMm * 203 / 25.4).floor();
       for (final candidate in <(String, int, int)>[
-        ('4', 24, 32),
+        // Allow a single rasterized line to use the full available width.
+        ('4', label.primaryText.trim().length <= limit ? 12 : 24, 32),
         ('3', 16, 24),
         ('2', 12, 20),
       ]) {

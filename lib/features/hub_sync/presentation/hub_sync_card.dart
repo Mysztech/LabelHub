@@ -261,7 +261,6 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
                       enabled: !auth.isLoading,
                       keyboardType: TextInputType.number,
                       inputFormatters: [LicenseKeyFormatter()],
-                      obscureText: true,
                       enableSuggestions: false,
                       autocorrect: false,
                       decoration: const InputDecoration(
@@ -273,9 +272,7 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
                     const SizedBox(height: 16),
                     FilledButton(
                       onPressed: auth.isLoading ? null : _signIn,
-                      child: Text(
-                        auth.isLoading ? 'Signing in…' : 'Sign in to staging',
-                      ),
+                      child: Text(auth.isLoading ? 'Signing in…' : 'Sign in'),
                     ),
                   ],
                 ),
