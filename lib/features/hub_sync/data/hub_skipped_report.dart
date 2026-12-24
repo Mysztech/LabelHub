@@ -14,6 +14,11 @@ class HubSkippedReport {
     'variants_enabled',
     'variant_option_json',
     'outlet_pricing_enabled',
+    'variant_id',
+    'variant_name',
+    'variant_sku',
+    'variant_barcode',
+    'variant_price',
   ];
 
   String encode(Map<String, List<Map<String, dynamic>>> groups) {

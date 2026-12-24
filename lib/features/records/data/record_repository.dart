@@ -4,32 +4,89 @@ import '../domain/entities/catalogue_record.dart';
 
 /// Owns catalogue record persistence and maps database rows to domain records.
 class RecordRepository {
-  RecordRepository(this._database);
+  RecordRepository(
+    this._database, {
+    String? environment,
+    String? companyId,
+    String? outletId,
+    bool Function()? scopeIsValid,
+  }) : _environment = environment,
+       _companyId = companyId,
+       _outletId = outletId,
+       _scopeIsValid = scopeIsValid;
 
   final AppDatabase _database;
+  final String? _environment;
+  final String? _companyId;
+  final String? _outletId;
+  final bool Function()? _scopeIsValid;
+
+  bool get _active {
+    try {
+      return _scopeIsValid?.call() ?? true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  String? get environment => _active ? _environment : null;
+  String? get companyId => _active ? _companyId : null;
+  String? get outletId => _active ? _outletId : null;
 
   Future<List<CatalogueRecord>> list() async {
-    final records = await _database.records();
+    final initiallyActive = _active;
+    var records = await _database.recordsForHubScope(
+      environment: environment,
+      companyId: companyId,
+      outletId: outletId,
+    );
+    if (initiallyActive && !_active) {
+      records = await _database.recordsForHubScope();
+    }
     return records.map(_fromDatabase).toList();
   }
 
   Future<CatalogueRecord?> getById(String id) async {
-    final record = await _database.recordById(id);
+    final initiallyActive = _active;
+    var record = await _database.recordByIdForHubScope(
+      id,
+      environment: environment,
+      companyId: companyId,
+      outletId: outletId,
+    );
+    if (initiallyActive && !_active) {
+      record = await _database.recordByIdForHubScope(id);
+    }
     return record == null ? null : _fromDatabase(record);
   }
 
-  Future<bool> hasDuplicateBarcode(CatalogueRecord record) {
+  Future<bool> hasDuplicateBarcode(CatalogueRecord record) async {
     if (isMissingBarcode(record.barcodeValue)) {
-      return Future<bool>.value(false);
+      return false;
     }
-    return _database.barcodeExistsForAnotherRecord(
+    final initiallyActive = _active;
+    final found = await _database.barcodeExistsForAnotherRecord(
       templateId: record.templateId,
       barcodeValue: record.barcodeValue,
       recordId: record.id,
+      environment: environment,
+      companyId: companyId,
+      outletId: outletId,
     );
+    if (initiallyActive && !_active) {
+      return _database.barcodeExistsForAnotherRecord(
+        templateId: record.templateId,
+        barcodeValue: record.barcodeValue,
+        recordId: record.id,
+      );
+    }
+    return found;
   }
 
-  Future<void> save(CatalogueRecord record) {
+  Future<void> save(CatalogueRecord record) async {
+    if (await getById(record.id) == null) {
+      throw StateError('Record is outside the current catalogue.');
+    }
     return _database.updateRecord(
       id: record.id,
       reference: record.reference,
@@ -38,12 +95,16 @@ class RecordRepository {
     );
   }
 
-  Future<void> delete(CatalogueRecord record) =>
-      _database.deleteRecord(record.id);
+  Future<void> delete(CatalogueRecord record) async {
+    if (await getById(record.id) == null) {
+      throw StateError('Record is outside the current catalogue.');
+    }
+    await _database.deleteRecord(record.id);
+  }
 
   Future<void> deleteMany(Iterable<CatalogueRecord> records) async {
     for (final record in records) {
-      await _database.deleteRecord(record.id);
+      await delete(record);
     }
   }
 

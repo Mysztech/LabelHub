@@ -32,25 +32,34 @@ void main() {
   );
 
   test(
-    'ignores non-digits and limits the formatted value to 23 characters',
+    'accepts letters and digits, ignores symbols and limits the key to 20 characters',
     () {
-      const input = 'abc12345678901234567890xyz999';
+      const input = 'Ab1!cD2@ef3#GH4\$ij5%KL6^extra';
       final result = formatter.formatEditUpdate(
         TextEditingValue.empty,
         edit(input, input.length),
       );
-      expect(result.text, '12345-67890-12345-67890');
+      expect(result.text, 'Ab1cD-2ef3G-H4ij5-KL6ex');
       expect(result.selection.baseOffset, 23);
     },
   );
 
-  test('backspace after a separator removes the preceding digit', () {
+  test('backspace after a separator removes the preceding character', () {
     final result = formatter.formatEditUpdate(
       edit('12345-678', 6),
       edit('12345678', 5),
     );
     expect(result.text, '12346-78');
     expect(result.selection.baseOffset, 4);
+  });
+
+  test('preserves mixed case and cursor position while editing', () {
+    final result = formatter.formatEditUpdate(
+      edit('Ab12C-34d', 2),
+      edit('AbX12C-34d', 3),
+    );
+    expect(result.text, 'AbX12-C34d');
+    expect(result.selection.baseOffset, 3);
   });
 
   test('preserves cursor position for insertion and selection replacement', () {

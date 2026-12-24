@@ -5,12 +5,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/database_provider.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/utilities/text_utils.dart';
 import '../data/hub_auth_client.dart';
+import '../data/hub_api.dart';
 import '../data/hub_catalogue_repository.dart';
+import '../data/hub_categories_client.dart';
 import '../data/hub_item_mapper.dart';
 import '../data/hub_items_client.dart';
 import '../data/hub_skipped_report.dart';
+import '../data/hub_variant.dart';
 import '../../templates/domain/entities/import_template.dart';
 import '../../templates/presentation/active_product_template_provider.dart';
 import 'hub_sign_in_controller.dart';
@@ -19,12 +23,39 @@ import 'license_key_formatter.dart';
 final hubItemsClientProvider = Provider<HubItemsClient>(
   (ref) => HubItemsClient(),
 );
+final hubCategoriesClientProvider = Provider<HubCategoriesClient>(
+  (ref) => HubCategoriesClient(),
+);
 
 class _HubPreviewItem {
-  const _HubPreviewItem(this.item, this.error, this.variants);
+  const _HubPreviewItem(
+    this.item,
+    this.error, {
+    this.variant,
+    this.variantName,
+    this.variantId,
+  });
   final Map<String, dynamic> item;
   final _HubValidationIssue? error;
-  final String? variants;
+  final HubVariant? variant;
+  final String? variantName;
+  final String? variantId;
+
+  String get name {
+    final parent = '${item['name'] ?? 'Unnamed item'}';
+    return variantName == null ? parent : '$parent — $variantName';
+  }
+
+  Map<String, dynamic> get diagnostic => {
+    ...item,
+    if (variantName != null) 'variant_name': variantName,
+    if (variantId != null) 'variant_id': variantId,
+    if (variant != null) ...{
+      'variant_sku': variant!.sku,
+      'variant_barcode': variant!.barcode,
+      'variant_price': variant!.rawPrice,
+    },
+  };
 }
 
 class _HubValidationIssue {
@@ -49,6 +80,7 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
   bool _fetching = false;
   bool _saving = false;
   int _imported = 0;
+  int _fetchedCount = 0;
   int _page = 0;
   int _lastPage = 0;
   int _requestId = 0;
@@ -56,15 +88,26 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
   _HubValidationIssue? _validationError(
     Map<String, dynamic> item,
     HubSession session,
-    ImportTemplate template,
-  ) {
+    ImportTemplate template, [
+    HubVariant? variant,
+  ]) {
     try {
       HubCatalogueRepository.verifyScope(
         item,
         session.company.id,
         session.selectedOutletId!,
       );
-      final mapped = const HubItemMapper().map(item, template);
+      if (item['outlet_pricing_enabled'] == true) {
+        return _HubValidationIssue(
+          item['variants_enabled'] == true
+              ? 'Products with variants and outlet-specific pricing are not supported.'
+              : 'Products with outlet-specific pricing are not supported.',
+          unsupported: true,
+        );
+      }
+      final mapped = variant == null
+          ? const HubItemMapper().map(item, template)
+          : const HubItemMapper().mapVariant(item, variant, template);
       if (!mapped.row.isValid) {
         return _HubValidationIssue(
           mapped.row.issues.map((issue) => issue.message).join(' '),
@@ -78,21 +121,63 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
     }
   }
 
-  String? _variantPreview(Map<String, dynamic> item) {
-    if (item['variants_enabled'] != true) return null;
+  List<_HubPreviewItem> _expandPreview(
+    Map<String, dynamic> item,
+    HubSession session,
+    ImportTemplate template,
+  ) {
+    if (item['variants_enabled'] != true ||
+        item['outlet_pricing_enabled'] == true) {
+      return [_HubPreviewItem(item, _validationError(item, session, template))];
+    }
     try {
-      final encoded = item['variant_option_json'];
-      if (encoded is! String) return 'Variant details unavailable.';
-      final variants = jsonDecode(encoded);
-      if (variants is! List) return 'Invalid variant details.';
-      return variants
-          .map((value) {
-            if (value is! Map) return 'Invalid variant';
-            return 'Variant: ${value['name'] ?? '—'}  •  SKU: ${value['sku'] ?? '—'}  •  Barcode: ${value['barcode'] ?? '—'}  •  Price: ${TextUtils.formatPrice(value['price']?.toString() ?? '')}';
-          })
-          .join('\n');
-    } on FormatException {
-      return 'Invalid variant details.';
+      HubCatalogueRepository.verifyScope(
+        item,
+        session.company.id,
+        session.selectedOutletId!,
+      );
+      final source = item['variant_option_json'];
+      final decoded = source is String ? jsonDecode(source) : source;
+      if (decoded is! List || decoded.isEmpty) {
+        return [
+          _HubPreviewItem(
+            item,
+            const _HubValidationIssue(
+              'No valid variant details were provided.',
+            ),
+          ),
+        ];
+      }
+      final seen = <String>{};
+      return decoded.map((entry) {
+        final row = entry is Map ? entry : const {};
+        final name = row['name'] is String
+            ? row['name'] as String
+            : 'Unnamed variant';
+        final id = row['id'] is String ? row['id'] as String : null;
+        try {
+          final variant = HubVariant.parse([entry]).single;
+          if (!seen.add(variant.id)) {
+            throw const FormatException('Duplicate variant ID.');
+          }
+          return _HubPreviewItem(
+            item,
+            _validationError(item, session, template, variant),
+            variant: variant,
+            variantName: name,
+            variantId: id,
+          );
+        } on FormatException catch (error) {
+          return _HubPreviewItem(
+            item,
+            _HubValidationIssue(error.message),
+            variantName: name,
+            variantId: id,
+          );
+        }
+      }).toList();
+    } on FormatException catch (error) {
+      return [_HubPreviewItem(item, _HubValidationIssue(error.message))];
     }
   }
 
@@ -105,6 +190,7 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
       _page = 0;
       _lastPage = 0;
       _imported = 0;
+      _fetchedCount = 0;
     });
   }
 
@@ -116,7 +202,7 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
     }
     final report = const HubSkippedReport().encode({
       for (final group in groups.entries)
-        group.key: group.value.map((item) => item.item).toList(),
+        group.key: group.value.map((item) => item.diagnostic).toList(),
     });
     showDialog<void>(
       context: context,
@@ -143,8 +229,10 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
                   for (final item in group.value)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: Text('${item.item['name'] ?? 'Unnamed item'}'),
-                      subtitle: Text('ID: ${item.item['id'] ?? 'Unavailable'}'),
+                      title: Text(item.name),
+                      subtitle: Text(
+                        'Item ID: ${item.item['id'] ?? 'Unavailable'}${item.variantId == null ? '' : '\nVariant ID: ${item.variantId}'}',
+                      ),
                     ),
                   const SizedBox(height: 12),
                 ],
@@ -186,6 +274,7 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
       _page = 0;
       _lastPage = 0;
       _imported = 0;
+      _fetchedCount = 0;
     });
     try {
       final items = await ref
@@ -202,18 +291,68 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
             },
           );
       if (!mounted || requestId != _requestId) return;
+      final categories = await ref
+          .read(hubCategoriesClientProvider)
+          .fetchAll(token, session.company.id);
+      if (!mounted || requestId != _requestId) return;
+      final database = await ref.read(appDatabaseProvider.future);
+      if (!mounted || requestId != _requestId) return;
+      await database.upsertHubCategories(
+        environment: HubApi.base.toString(),
+        companyId: session.company.id,
+        categories: categories.map((category) => category.toJson()).toList(),
+      );
+      if (!mounted || requestId != _requestId) return;
+      final variants = <DatabaseHubItem>[];
+      for (final item in items) {
+        if (item['variants_enabled'] != true) continue;
+        try {
+          HubCatalogueRepository.verifyScope(
+            item,
+            session.company.id,
+            outletId,
+          );
+          final parsed = HubVariant.parse(item['variant_option_json']);
+          variants.add(
+            DatabaseHubItem(
+              id: item['id'] as String,
+              values: {
+                'name': item['name']?.toString() ?? '',
+                'variants_json': jsonEncode(
+                  parsed.map((variant) => variant.toJson()).toList(),
+                ),
+              },
+            ),
+          );
+        } on FormatException {
+          // A malformed or out-of-scope product remains in the skipped preview.
+        }
+      }
+      await database.upsertHubOutletItems(
+        environment: HubApi.base.toString(),
+        companyId: session.company.id,
+        outletId: outletId,
+        items: variants,
+      );
+      if (!mounted || requestId != _requestId) return;
+      final categoryNames = {
+        for (final category in categories) category.id: category.name,
+      };
       final template = await ref.read(activeProductTemplateProvider.future);
       if (!mounted || requestId != _requestId) return;
-      final preview = items
-          .map(
-            (item) => _HubPreviewItem(
-              item,
-              _validationError(item, session, template),
-              _variantPreview(item),
-            ),
-          )
-          .toList();
-      setState(() => _items = preview);
+      final preview = items.expand((item) {
+        final enriched = {
+          ...item,
+          'category': categoryNames[item['category_id']],
+          'hub_company_id': session.company.id,
+          'hub_environment': HubApi.base.toString(),
+        };
+        return _expandPreview(enriched, session, template);
+      }).toList();
+      setState(() {
+        _fetchedCount = items.length;
+        _items = preview;
+      });
     } on HubException catch (error) {
       if (!mounted || requestId != _requestId) return;
       setState(() => _error = error.message);
@@ -231,6 +370,7 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
     final items = _items;
     final outletId = session.selectedOutletId;
     if (items == null || outletId == null || _saving) return;
+    final requestId = _requestId;
     final current = ref.read(hubSignInProvider).asData?.value;
     if (current?.company.id != session.company.id ||
         current?.selectedOutletId != outletId ||
@@ -253,8 +393,12 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
         outletId: outletId,
         template: template,
         items: eligible.map((e) => e.item).toList(),
+        variants: eligible.map((e) => e.variant).toList(),
       );
-      if (!mounted) return;
+      await ref
+          .read(hubSignInProvider.notifier)
+          .markSynchronized(session.company.id, outletId);
+      if (!mounted || requestId != _requestId) return;
       var index = 0;
       setState(() {
         _imported = results.where((error) => error == null).length;
@@ -264,7 +408,9 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
           return _HubPreviewItem(
             item.item,
             error == null ? null : _HubValidationIssue(error),
-            item.variants,
+            variant: item.variant,
+            variantName: item.variantName,
+            variantId: item.variantId,
           );
         }).toList();
       });
@@ -298,8 +444,27 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
     ref.read(hubSignInProvider.notifier).signIn(email, password, license);
   }
 
+  Future<void> _signOut() async {
+    _clearPreview();
+    try {
+      await ref.read(hubSignInProvider.notifier).signOut();
+    } on Exception {
+      if (mounted) {
+        setState(
+          () => _error = 'Could not clear the saved session. Please try again.',
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(hubSignInProvider, (previous, next) {
+      if (previous?.asData?.value != next.asData?.value &&
+          (_items != null || _fetching || _saving)) {
+        _clearPreview();
+      }
+    });
     final auth = ref.watch(hubSignInProvider);
     final session = auth.asData?.value;
     return Card(
@@ -342,7 +507,8 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
                     TextFormField(
                       controller: _license,
                       enabled: !auth.isLoading,
-                      keyboardType: TextInputType.number,
+                      keyboardType: TextInputType.text,
+                      obscureText: false,
                       inputFormatters: [LicenseKeyFormatter()],
                       enableSuggestions: false,
                       autocorrect: false,
@@ -364,6 +530,10 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
               Text('Company: ${session.company.name}'),
               const SizedBox(height: 8),
               Text('User: ${session.user}'),
+              if (session.offline)
+                const Text(
+                  'Offline catalogue available. Sign in again to sync.',
+                ),
               const SizedBox(height: 12),
               if (session.outlets.isEmpty)
                 const Text('No outlets available for this account.')
@@ -390,12 +560,7 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
                         },
                 ),
               TextButton(
-                onPressed: _saving
-                    ? null
-                    : () {
-                        _clearPreview();
-                        ref.read(hubSignInProvider.notifier).signOut();
-                      },
+                onPressed: _saving ? null : _signOut,
                 child: const Text('Sign out'),
               ),
             ],
@@ -413,7 +578,10 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed:
-                  session?.selectedOutletId == null || _fetching || _saving
+                  session?.selectedOutletId == null ||
+                      session?.offline == true ||
+                      _fetching ||
+                      _saving
                   ? null
                   : () => _fetch(session!),
               icon: const Icon(Icons.sync),
@@ -439,7 +607,9 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
             ],
             if (_items case final items?) ...[
               const SizedBox(height: 12),
-              Text('Fetched ${items.length} items'),
+              Text('Fetched $_fetchedCount items'),
+              if (items.any((item) => item.variantName != null))
+                const Text('Variants are listed separately.'),
               Text(
                 'Skipped by validation: ${items.where((item) => item.error != null).length}',
               ),
@@ -473,9 +643,9 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
               for (final preview in items)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text('${preview.item['name'] ?? 'Unnamed item'}'),
+                  title: Text(preview.name),
                   subtitle: Text(
-                    'SKU: ${preview.item['sku'] ?? '—'}  •  Barcode: ${preview.item['barcode'] ?? '—'}  •  Price: ${TextUtils.formatPrice(preview.item['price']?.toString() ?? '')}  •  Unit: ${preview.item['unit'] ?? '—'}${preview.variants == null ? '' : '\n${preview.variants}'}${preview.error == null ? '' : '\nSkipped: ${preview.error!.message}'}',
+                    'SKU: ${preview.variantName == null ? (preview.item['sku'] ?? '—') : (preview.variant?.sku ?? '—')}  •  Barcode: ${preview.variantName == null ? (preview.item['barcode'] ?? '—') : (preview.variant?.barcode ?? '—')}  •  Price: ${TextUtils.formatPrice((preview.variantName == null ? preview.item['price'] : preview.variant?.rawPrice)?.toString() ?? '')}  •  Unit: ${preview.item['unit'] ?? '—'}${preview.error == null ? '' : '\nSkipped: ${preview.error!.message}'}',
                   ),
                 ),
             ],
@@ -489,7 +659,8 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
       value == null || value.trim().isEmpty ? 'Required' : null;
 
   String? _validateLicense(String? value) =>
-      value != null && RegExp(r'^\d{5}-\d{5}-\d{5}-\d{5}$').hasMatch(value)
+      value != null &&
+          RegExp(r'^[a-zA-Z0-9]{5}(?:-[a-zA-Z0-9]{5}){3}$').hasMatch(value)
       ? null
-      : 'Enter a complete 20-digit license key.';
+      : 'Enter a complete 20-character license key.';
 }

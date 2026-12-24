@@ -12,7 +12,8 @@ import '../../../core/presentation/widgets/app_page_content.dart';
 import '../../../core/presentation/widgets/page_heading.dart';
 import '../../labels/data/label_print_settings_repository.dart';
 import '../../labels/domain/entities/label_layout.dart';
-import '../../records/data/record_repository.dart';
+import '../../hub_sync/presentation/hub_sign_in_controller.dart';
+import '../../records/presentation/catalogue_repository_provider.dart';
 import '../../records/domain/entities/catalogue_record.dart';
 import '../data/direct_label_print_service.dart';
 import '../data/printer_profile_repository.dart';
@@ -54,7 +55,9 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
   int _step = 0;
   bool _settingsLoaded = false;
   bool _printSucceeded = false;
+  int _loadGeneration = 0;
   String _productSearch = '';
+  String? _categoryKey;
   LabelLayout _layout = productLabelLayout;
   PrinterDevice? _selectedPrinter;
   late String _primaryFieldKey;
@@ -97,6 +100,7 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
     if (!mounted) {
       return;
     }
+    final generation = ++_loadGeneration;
     setState(() {
       _isLoading = true;
       _loadError = null;
@@ -108,14 +112,16 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
           : null;
       final printerProfiles = PrinterProfileRepository(database);
       final results = await Future.wait<Object?>(<Future<Object?>>[
-        RecordRepository(database).list(),
+        ref
+            .read(catalogueRepositoryProvider.future)
+            .then((repository) => repository.list()),
         printerProfiles.list(),
         printerProfiles.defaultProfileId(),
       ]);
       final records = results[0]! as List<CatalogueRecord>;
       final profiles = results[1]! as List<PrinterProfile>;
       final defaultProfileId = results[2] as String?;
-      if (!mounted) {
+      if (!mounted || generation != _loadGeneration) {
         return;
       }
       setState(() {
@@ -126,6 +132,9 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
         }
         _settingsLoaded = true;
         _records = records;
+        if (!_records.any((record) => record.categoryKey == _categoryKey)) {
+          _categoryKey = null;
+        }
         final recordIds = _records.map((record) => record.id).toSet();
         _recordCopies.removeWhere((String id, _) => !recordIds.contains(id));
         _availablePrinters = profiles
@@ -148,11 +157,11 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
         }
       });
     } on Exception catch (error) {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() => _loadError = error);
       }
     } finally {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() => _isLoading = false);
       }
     }
@@ -170,6 +179,7 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
   }
 
   Future<void> _print() async {
+    final generation = _loadGeneration;
     final records = _selectedRecords;
     if (records.isEmpty ||
         _isPrinting ||
@@ -185,6 +195,15 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
 
     try {
       final database = await ref.read(appDatabaseProvider.future);
+      final repository = await ref.read(catalogueRepositoryProvider.future);
+      final permitted = (await repository.list())
+          .map((record) => record.id)
+          .toSet();
+      if (!mounted ||
+          generation != _loadGeneration ||
+          records.any((record) => !permitted.contains(record.id))) {
+        return;
+      }
       await DirectLabelPrintService(
         printerProfiles: PrinterProfileRepository(database),
         labelSettings: LabelPrintSettingsRepository(database),
@@ -260,6 +279,17 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(hubSignInProvider, (previous, next) {
+      if (previous?.asData?.value != next.asData?.value) {
+        setState(() {
+          _records = [];
+          _recordCopies.clear();
+          _categoryKey = null;
+          _step = 0;
+        });
+        _load();
+      }
+    });
     return Material(
       color: Colors.transparent,
       child: AppPageContent(
@@ -297,10 +327,13 @@ class _PrintingPageState extends ConsumerState<PrintingPage> {
                 records: _records,
                 recordCopies: _recordCopies,
                 search: _productSearch,
+                categoryKey: _categoryKey,
                 searchController: _searchController,
                 onOpenRecord: _openRecord,
                 onSearchChanged: (value) =>
                     setState(() => _productSearch = value),
+                onCategoryChanged: (value) =>
+                    setState(() => _categoryKey = value),
                 onUpdateCopies: _updateCopies,
                 onSelectAll: () => setState(() {
                   for (final record in _records) {
@@ -414,9 +447,11 @@ class _RecordSelectionList extends StatelessWidget {
     required this.records,
     required this.recordCopies,
     required this.search,
+    required this.categoryKey,
     required this.searchController,
     required this.onOpenRecord,
     required this.onSearchChanged,
+    required this.onCategoryChanged,
     required this.onUpdateCopies,
     required this.onSelectAll,
     required this.onClearSelection,
@@ -425,9 +460,11 @@ class _RecordSelectionList extends StatelessWidget {
   final List<CatalogueRecord> records;
   final Map<String, int> recordCopies;
   final String search;
+  final String? categoryKey;
   final TextEditingController searchController;
   final ValueChanged<CatalogueRecord> onOpenRecord;
   final ValueChanged<String> onSearchChanged;
+  final ValueChanged<String?> onCategoryChanged;
   final void Function(CatalogueRecord record, int copies) onUpdateCopies;
   final VoidCallback onSelectAll;
   final VoidCallback onClearSelection;
@@ -436,16 +473,22 @@ class _RecordSelectionList extends StatelessWidget {
   Widget build(BuildContext context) {
     final selectedCount = recordCopies.values.where((c) => c > 0).length;
     final query = search.trim().toLowerCase();
-    final visibleRecords = query.isEmpty
-        ? records
-        : records
-              .where(
-                (record) =>
-                    record.name.toLowerCase().contains(query) ||
-                    record.reference.toLowerCase().contains(query) ||
-                    record.barcodeValue.toLowerCase().contains(query),
-              )
-              .toList();
+    final categories = <String, String>{};
+    for (final record in records) {
+      if (record.categoryKey != null && record.category != null) {
+        categories.putIfAbsent(record.categoryKey!, () => record.category!);
+      }
+    }
+    final categoryKeys = categories.keys.toList()..sort();
+    final visibleRecords = records.where((record) {
+      if (categoryKey != null && record.categoryKey != categoryKey) {
+        return false;
+      }
+      return query.isEmpty ||
+          record.name.toLowerCase().contains(query) ||
+          record.reference.toLowerCase().contains(query) ||
+          record.barcodeValue.toLowerCase().contains(query);
+    }).toList();
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -494,6 +537,35 @@ class _RecordSelectionList extends StatelessWidget {
                 ),
               ),
             ),
+            if (categoryKeys.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey(categoryKey ?? ''),
+                  initialValue: categoryKey ?? '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Category',
+                    prefixIcon: Icon(Icons.category_outlined),
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('All categories'),
+                    ),
+                    for (final key in categoryKeys)
+                      DropdownMenuItem(
+                        value: key,
+                        child: Text(categories[key]!),
+                      ),
+                  ],
+                  onChanged: (value) => onCategoryChanged(
+                    value == null || value.isEmpty ? null : value,
+                  ),
+                ),
+              ),
+            ],
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Wrap(

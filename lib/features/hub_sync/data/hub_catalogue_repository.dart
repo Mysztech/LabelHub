@@ -3,6 +3,8 @@ import 'package:uuid/uuid.dart';
 import '../../../core/database/app_database.dart';
 import '../../templates/domain/entities/import_template.dart';
 import 'hub_item_mapper.dart';
+import 'hub_api.dart';
+import 'hub_variant.dart';
 
 /// Stores items fetched for a selected company and outlet.
 class HubCatalogueRepository {
@@ -19,10 +21,15 @@ class HubCatalogueRepository {
     required String outletId,
     required ImportTemplate template,
     required List<Map<String, dynamic>> items,
+    List<HubVariant?>? variants,
     bool outletScopeConfirmed = outletScopedResponseConfirmed,
   }) async {
+    if (variants != null && variants.length != items.length) {
+      throw ArgumentError('Each item must have a matching variant entry.');
+    }
     final results = <String?>[];
-    for (final item in items) {
+    for (var index = 0; index < items.length; index++) {
+      final item = items[index];
       try {
         verifyScope(
           item,
@@ -35,6 +42,7 @@ class HubCatalogueRepository {
           outletId: outletId,
           template: template,
           items: [item],
+          variants: [variants?[index]],
         );
         results.add(null);
       } on FormatException catch (error) {
@@ -70,17 +78,32 @@ class HubCatalogueRepository {
     required String outletId,
     required ImportTemplate template,
     required List<Map<String, dynamic>> items,
+    List<HubVariant?>? variants,
   }) async {
+    if (variants != null && variants.length != items.length) {
+      throw ArgumentError('Each item must have a matching variant entry.');
+    }
     const mapper = HubItemMapper();
     final records = <DatabaseHubCatalogueInsert>[];
-    for (final item in items) {
-      final mapped = mapper.map(item, template);
+    for (var index = 0; index < items.length; index++) {
+      final item = {
+        ...items[index],
+        'hub_company_id': companyId,
+        'hub_environment': HubApi.base.toString(),
+      };
+      final variant = variants?[index];
+      final mapped = variant == null
+          ? mapper.map(item, template)
+          : mapper.mapVariant(item, variant, template);
       if (!mapped.row.isValid) {
         throw const FormatException('A Hub item failed catalogue validation.');
       }
       records.add(
         DatabaseHubCatalogueInsert(
-          externalId: mapped.externalId,
+          externalId: variant == null
+              ? mapped.externalId
+              : item['id'] as String,
+          variantId: variant?.id,
           record: DatabaseRecordInsert(
             id: _uuid.v4(),
             reference: mapped.row.values['item_code'] ?? '',
@@ -99,6 +122,7 @@ class HubCatalogueRepository {
       isSystemTemplate: true,
     );
     await _database.upsertHubCatalogue(
+      environment: HubApi.base.toString(),
       companyId: companyId,
       outletId: outletId,
       templateId: template.id,

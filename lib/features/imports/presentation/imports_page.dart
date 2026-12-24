@@ -10,6 +10,7 @@ import '../../../core/presentation/widgets/app_page_content.dart';
 import '../../../core/presentation/widgets/page_heading.dart';
 import '../../../core/validation/import_validation_service.dart';
 import '../../templates/domain/entities/import_template.dart';
+import '../../records/presentation/catalogue_repository_provider.dart';
 import '../../templates/presentation/active_product_template_provider.dart';
 import '../data/import_parser.dart';
 import '../data/import_repository.dart';
@@ -84,7 +85,13 @@ class _ImportsPageState extends ConsumerState<ImportsPage> {
     }
     try {
       final database = await ref.read(appDatabaseProvider.future);
-      final repository = ImportRepository(database);
+      final scope = await ref.read(catalogueRepositoryProvider.future);
+      final repository = ImportRepository(
+        database,
+        environment: scope.environment,
+        companyId: scope.companyId,
+        outletId: scope.outletId,
+      );
       final existingBarcodes = await repository.existingBarcodes(template);
       final validation = _validator.validate(
         template: template,

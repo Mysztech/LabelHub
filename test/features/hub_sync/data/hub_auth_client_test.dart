@@ -93,4 +93,36 @@ void main() {
       );
     },
   );
+  test('uses verified expiry metadata and rejects malformed expiry', () async {
+    final transport = FakeTransport(
+      const HubResponse(
+        200,
+        '{"is_success":true,"data":{"access_token":"token","expires_in":60}}',
+      ),
+    );
+    final client = HubAuthClient(transport: transport);
+    final before = DateTime.now().toUtc();
+    final login = await client.signInWithExpiry(
+      email: 'user',
+      password: 'password',
+      licenseKey: 'key',
+    );
+    expect(login.token, 'token');
+    expect(
+      login.expiresAt!.difference(before).inSeconds,
+      inInclusiveRange(59, 60),
+    );
+    transport.response = const HubResponse(
+      200,
+      '{"is_success":true,"data":{"access_token":"token","expires_in":"invalid"}}',
+    );
+    await expectLater(
+      client.signInWithExpiry(
+        email: 'user',
+        password: 'password',
+        licenseKey: 'key',
+      ),
+      throwsA(isA<HubException>()),
+    );
+  });
 }

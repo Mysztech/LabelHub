@@ -3,10 +3,95 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:labelhub/core/database/app_database.dart';
 import 'package:labelhub/features/hub_sync/data/hub_catalogue_repository.dart';
 import 'package:labelhub/features/hub_sync/data/hub_outlet_relationships.dart';
+import 'package:labelhub/features/hub_sync/data/hub_variant.dart';
 import 'package:labelhub/features/records/data/record_repository.dart';
 import 'package:labelhub/features/templates/data/builtin_templates.dart';
 
 void main() {
+  test(
+    'imports distinct variants, preserves missing prices and isolates identities',
+    () async {
+      final db = await AppDatabase.openForTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final hub = HubCatalogueRepository(db);
+      final parent = <String, dynamic>{
+        'id': 'ice',
+        'name': 'ICE CREAM',
+        'variants_enabled': true,
+        'category': 'Dessert',
+        'category_id': 'dessert',
+      };
+      const small = HubVariant(id: 'small', name: 'Kecik', rawPrice: 15);
+      const large = HubVariant(
+        id: 'large',
+        name: 'Besar',
+        rawPrice: 20,
+        barcode: '00123',
+      );
+      const missing = HubVariant(id: 'missing', name: 'Unknown');
+      Future<List<String?>> sync(String company, String outlet) =>
+          hub.syncItems(
+            companyId: company,
+            outletId: outlet,
+            template: productTemplate,
+            items: [parent, parent, parent],
+            variants: [small, large, missing],
+          );
+      expect(await sync('a', 'north'), [null, null, null]);
+      final north = RecordRepository(
+        db,
+        environment: 'https://mysztech.com/api/',
+        companyId: 'a',
+        outletId: 'north',
+      );
+      var records = await north.list();
+      expect(records.length, 3);
+      final ids = {
+        for (final record in records)
+          record.values['hub_variant_id']: record.id,
+      };
+      expect(
+        records
+            .singleWhere((r) => r.values['hub_variant_id'] == 'small')
+            .values['price'],
+        '15',
+      );
+      final withoutPrice = records.singleWhere(
+        (r) => r.values['hub_variant_id'] == 'missing',
+      );
+      expect(withoutPrice.values['price'], '');
+      expect(withoutPrice.values['hub_variant_price_missing'], 'true');
+      expect(withoutPrice.barcodeValue, '');
+      expect(
+        records.every(
+          (r) =>
+              r.values['hub_parent_item_id'] == 'ice' &&
+              r.category == 'Dessert',
+        ),
+        isTrue,
+      );
+      expect(await sync('a', 'north'), [null, null, null]);
+      records = await north.list();
+      expect({
+        for (final record in records)
+          record.values['hub_variant_id']: record.id,
+      }, ids);
+      expect(await sync('a', 'south'), [null, null, null]);
+      expect(await sync('b', 'north'), [null, null, null]);
+      expect((await north.list()).length, 3);
+      expect((await db.records()).length, 9);
+      final blocked = await hub.syncItems(
+        companyId: 'a',
+        outletId: 'north',
+        template: productTemplate,
+        items: [
+          {...parent, 'outlet_pricing_enabled': true},
+        ],
+        variants: [small],
+      );
+      expect(blocked.single, contains('outlet-specific pricing'));
+    },
+  );
   test('does not accept missing or mismatched outlet evidence', () {
     expect(
       () => HubCatalogueRepository.verifyScope(
@@ -71,7 +156,12 @@ void main() {
         isNotNull,
       );
       expect((await sync(item, confirmed: true)).single, isNull);
-      final records = await RecordRepository(db).list();
+      final records = await RecordRepository(
+        db,
+        environment: 'https://mysztech.com/api/',
+        companyId: 'company',
+        outletId: 'outlet',
+      ).list();
       expect(records.single.name, 'Tea');
       expect(records.single.barcodeValue, '00123');
     },
@@ -187,7 +277,12 @@ void main() {
       final db = await AppDatabase.openForTesting(NativeDatabase.memory());
       addTearDown(db.close);
       final hub = HubCatalogueRepository(db);
-      final records = RecordRepository(db);
+      final records = RecordRepository(
+        db,
+        environment: 'https://mysztech.com/api/',
+        companyId: 'company',
+        outletId: 'outlet',
+      );
       Future<void> sync(List<Map<String, dynamic>> items) =>
           hub.upsertVerifiedItems(
             companyId: 'company',
@@ -258,9 +353,12 @@ void main() {
         [isNotNull],
       );
       expect(await sync('a', 'north', []), isEmpty);
-      final records = await RecordRepository(db).list();
+      final records = await db.records();
       expect(records.length, 3);
-      expect(records.where((r) => r.name == 'Changed').length, 1);
+      expect(
+        records.where((r) => r.values['item_name'] == 'Changed').length,
+        1,
+      );
     },
   );
 }

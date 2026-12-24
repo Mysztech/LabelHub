@@ -8,7 +8,7 @@ class LicenseKeyFormatter extends TextInputFormatter {
   ) {
     var text = newValue.text;
     var selection = newValue.selection;
-    // Backspace immediately after a separator removes the preceding digit.
+    // Backspace immediately after a separator removes the preceding character.
     final oldOffset = oldValue.selection.baseOffset;
     if (oldValue.selection.isCollapsed &&
         selection.isCollapsed &&
@@ -21,8 +21,10 @@ class LicenseKeyFormatter extends TextInputFormatter {
       selection = TextSelection.collapsed(offset: oldOffset - 2);
     }
 
-    final digits = text.replaceAll(RegExp(r'[^0-9]'), '');
-    final limited = digits.length > 20 ? digits.substring(0, 20) : digits;
+    final characters = text.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
+    final limited = characters.length > 20
+        ? characters.substring(0, 20)
+        : characters;
     final buffer = StringBuffer();
     for (var i = 0; i < limited.length; i++) {
       if (i > 0 && i % 5 == 0) buffer.write('-');
@@ -33,7 +35,7 @@ class LicenseKeyFormatter extends TextInputFormatter {
       final end = offset.clamp(0, text.length);
       final count = text
           .substring(0, end)
-          .replaceAll(RegExp(r'[^0-9]'), '')
+          .replaceAll(RegExp(r'[^a-zA-Z0-9]'), '')
           .length
           .clamp(0, limited.length);
       var result = count == 0 ? 0 : count + (count - 1) ~/ 5;

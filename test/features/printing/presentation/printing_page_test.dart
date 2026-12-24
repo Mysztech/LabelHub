@@ -57,6 +57,62 @@ void main() {
 
   tearDown(() => database.close());
 
+  testWidgets('filters print products by category without losing selections', (
+    tester,
+  ) async {
+    await database.saveImportBatch(
+      batchId: 'categories',
+      templateId: 'system-product-v1',
+      fileName: 'categories.csv',
+      totalRows: 2,
+      validRows: 2,
+      invalidRows: 0,
+      records: const [
+        DatabaseRecordInsert(
+          id: 'coffee',
+          reference: 'COF',
+          barcodeValue: '',
+          values: {'item_name': 'Coffee', 'category': 'Drinks'},
+        ),
+        DatabaseRecordInsert(
+          id: 'tea',
+          reference: 'TEA',
+          barcodeValue: '',
+          values: {'item_name': 'Tea', 'category': ' drinks '},
+        ),
+      ],
+    );
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWith((ref) async => database)],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const PrintingPage(initialRecordIds: ['record-1']),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All categories'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Drinks').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Coffee'), findsOneWidget);
+    expect(find.text('Tea'), findsOneWidget);
+    expect(find.text('Blue T-Shirt'), findsNothing);
+    expect(find.text('1 of 3'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Search products'),
+      'TEA',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Coffee'), findsNothing);
+    expect(find.text('Tea'), findsOneWidget);
+    expect(find.text('1 of 3'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('opens and edits a product while keeping print quantities', (
     tester,
   ) async {

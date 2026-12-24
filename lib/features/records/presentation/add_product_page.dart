@@ -8,6 +8,7 @@ import '../../../core/validation/import_validation_service.dart';
 import '../../imports/data/import_repository.dart';
 import '../../templates/domain/entities/import_template.dart';
 import '../../templates/presentation/active_product_template_provider.dart';
+import 'catalogue_repository_provider.dart';
 
 class AddProductPage extends ConsumerStatefulWidget {
   const AddProductPage({super.key});
@@ -36,7 +37,13 @@ class _AddProductPageState extends ConsumerState<AddProductPage> {
     });
     try {
       final database = await ref.read(appDatabaseProvider.future);
-      final repository = ImportRepository(database);
+      final scope = await ref.read(catalogueRepositoryProvider.future);
+      final repository = ImportRepository(
+        database,
+        environment: scope.environment,
+        companyId: scope.companyId,
+        outletId: scope.outletId,
+      );
       final headers = template.fields.map((f) => f.key).toList();
       final result = const ImportValidationService().validate(
         template: template,

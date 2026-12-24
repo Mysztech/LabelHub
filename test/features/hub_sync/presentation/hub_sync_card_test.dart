@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:labelhub/core/database/app_database.dart';
 import 'package:labelhub/core/database/database_provider.dart';
 import 'package:labelhub/features/hub_sync/data/hub_auth_client.dart';
+import 'package:labelhub/features/hub_sync/data/hub_categories_client.dart';
 import 'package:labelhub/features/hub_sync/data/hub_items_client.dart';
 import 'package:labelhub/features/hub_sync/presentation/hub_sign_in_controller.dart';
 import 'package:labelhub/features/hub_sync/presentation/hub_sync_card.dart';
@@ -49,6 +51,12 @@ class FakeTransport implements HubTransport {
         '{"is_success":true,"status_code":200,"message":null,"data":[{"id":"1","name":"North","company_id":"COMPANY_ID"},{"id":"2","name":"South","company_id":"${otherCompany ? 'OTHER' : 'COMPANY_ID'}"}],"errors":null,"paginator":{"total":2,"count":2,"lastPage":1,"perPage":10}}',
       );
     }
+    if (uri.path.endsWith('categories/list')) {
+      return const HubResponse(
+        200,
+        '{"is_success":true,"data":[{"id":"cat-1","name":" Drinks ","company_id":"COMPANY_ID"}],"paginator":{"total":1,"lastPage":1}}',
+      );
+    }
     if (uri.path.endsWith('items/list')) {
       outletHeaders.add(headers['outlet-id']);
       final data =
@@ -70,6 +78,7 @@ class FakeTransport implements HubTransport {
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   test(
     'only permits outlets whose company matches the validated license',
     () async {
@@ -81,6 +90,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      await container.read(hubSignInProvider.future);
       final controller = container.read(hubSignInProvider.notifier);
       await controller.signIn('test@example.com', 'password', 'license');
       final session = container.read(hubSignInProvider).requireValue!;
@@ -157,7 +167,12 @@ void main() {
     addTearDown(database.close);
     final transport = FakeTransport(
       items: [
-        {'id': 'item-1', 'name': 'Tea', 'barcode': '00123'},
+        {
+          'id': 'item-1',
+          'name': 'Tea',
+          'barcode': '00123',
+          'category_id': 'cat-1',
+        },
         {'id': 'item-2', 'name': 'NG Cina', 'price': '8.00'},
         {'id': 'item-3', 'name': 'Wrong outlet', 'outlet_id': '1'},
         {'id': 'item-4', 'name': 'Bad barcode', 'barcode': 'bad\nbarcode'},
@@ -167,9 +182,15 @@ void main() {
           'variants_enabled': true,
           'access_token': 'hidden-token',
           'variant_option_json':
-              '[{"name":"Large","password":"hidden-password"}]',
+              '[{"id":"large-id","name":"Large","price":15},{"id":"small-id","name":"Small","price":null},{"id":"bad-id","name":"Bad price","price":"free"}]',
         },
-        {'id': 'item-6', 'name': 'Variant B', 'variants_enabled': true},
+        {
+          'id': 'item-6',
+          'name': 'Variant B',
+          'variants_enabled': true,
+          'variant_option_json':
+              '[{"name":"Missing ID","password":"hidden-password"}]',
+        },
         {
           'id': 'item-7',
           'name': 'Outlet price',
@@ -192,6 +213,9 @@ void main() {
           hubItemsClientProvider.overrideWithValue(
             HubItemsClient(transport: transport),
           ),
+          hubCategoriesClientProvider.overrideWithValue(
+            HubCategoriesClient(transport: transport),
+          ),
           appDatabaseProvider.overrideWith((ref) async => database),
           activeProductTemplateProvider.overrideWith(
             (ref) async => productTemplate,
@@ -202,6 +226,7 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Email'),
       'test@example.com',
@@ -212,14 +237,14 @@ void main() {
     );
     await tester.enterText(
       find.widgetWithText(TextFormField, 'License key'),
-      '12345678901234567890',
+      'Ab123cD456eF789gH012',
     );
     await tester.ensureVisible(find.text('Sign in'));
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
     expect(transport.licenseKeys, [
-      '12345-67890-12345-67890',
-      '12345-67890-12345-67890',
+      'Ab123-cD456-eF789-gH012',
+      'Ab123-cD456-eF789-gH012',
     ]);
     expect(find.text('Company: MYSZTECH DEVELOPER'), findsOneWidget);
     expect(find.text('User: Tester'), findsOneWidget);
@@ -240,9 +265,9 @@ void main() {
     expect(transport.outletHeaders, ['2']);
     expect(find.text('Fetched 8 items'), findsOneWidget);
     expect(find.text('Skipped by validation: 6'), findsOneWidget);
-    expect(find.text('Unsupported features: 4'), findsOneWidget);
+    expect(find.text('Unsupported features: 2'), findsOneWidget);
     expect(
-      find.text('Other issues (including invalid data): 2'),
+      find.text('Other issues (including invalid data): 4'),
       findsOneWidget,
     );
     expect(find.text('Tea'), findsOneWidget);
@@ -253,7 +278,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Skipped items'), findsOneWidget);
     expect(
-      find.textContaining('Products with variants are not supported. (2)'),
+      find.textContaining(
+        'Products with outlet-specific pricing are not supported. (1)',
+      ),
       findsOneWidget,
     );
     expect(find.text('Unsupported product feature'), findsWidgets);
@@ -264,8 +291,8 @@ void main() {
     final decoded = jsonDecode(report) as Map<String, dynamic>;
     expect(decoded['skipped_count'], 6);
     for (final name in [
-      'Variant A',
       'Variant B',
+      'Variant A',
       'Outlet price',
       'Bad barcode',
       'Wrong outlet',
@@ -273,7 +300,9 @@ void main() {
     ]) {
       expect(report, contains(name));
     }
-    expect(report, contains('item-5'));
+    expect(report, contains('item-6'));
+    expect(report, contains('bad-id'));
+    expect(report, contains('Invalid price.'));
     expect(report, contains('validation_reason'));
     expect(
       report,
@@ -293,15 +322,43 @@ void main() {
     await tester.ensureVisible(save);
     await tester.tap(save);
     await tester.pumpAndSettle();
-    expect(find.text('Imported: 2'), findsOneWidget);
-    final repository = RecordRepository(database);
+    expect(find.text('Imported: 4'), findsOneWidget);
+    final repository = RecordRepository(
+      database,
+      environment: 'https://mysztech.com/api/',
+      companyId: 'COMPANY_ID',
+      outletId: '2',
+    );
     var records = await repository.list();
-    expect(records.length, 2);
+    expect(records.length, 4);
+    final large = records.singleWhere(
+      (record) => record.values['hub_variant_id'] == 'large-id',
+    );
+    final small = records.singleWhere(
+      (record) => record.values['hub_variant_id'] == 'small-id',
+    );
+    expect(large.values['price'], '15');
+    expect(small.values['price'], '');
+    expect(small.values['hub_variant_price_missing'], 'true');
+    expect(large.values['hub_parent_item_id'], 'item-5');
+    expect(
+      records.singleWhere((record) => record.name == 'Tea').category,
+      'Drinks',
+    );
+    expect((await database.hubCategories('COMPANY_ID')).single['id'], 'cat-1');
+    final cachedVariants = await database.hubOutletItems(
+      companyId: 'COMPANY_ID',
+      outletId: '2',
+    );
+    final parsedVariants =
+        jsonDecode(cachedVariants.single.values['variants_json']!) as List;
+    expect(parsedVariants.first['id'], 'large-id');
+    expect(parsedVariants[1]['price'], isNull);
     final ids = records.map((record) => record.id).toSet();
     await tester.tap(save);
     await tester.pumpAndSettle();
     records = await repository.list();
-    expect(records.length, 2);
+    expect(records.length, 4);
     expect(records.map((record) => record.id).toSet(), ids);
     expect(find.text('password'), findsNothing);
     expect(find.text('license'), findsNothing);
@@ -336,7 +393,10 @@ void main() {
     await tester.ensureVisible(find.text('Sign in'));
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    expect(find.text('Enter a complete 20-digit license key.'), findsOneWidget);
+    expect(
+      find.text('Enter a complete 20-character license key.'),
+      findsOneWidget,
+    );
     expect(transport.licenseKeys, isEmpty);
   });
 }

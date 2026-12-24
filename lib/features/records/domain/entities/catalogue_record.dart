@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// A product record stored locally and available for label preparation.
 class CatalogueRecord {
   const CatalogueRecord({
@@ -26,7 +28,21 @@ class CatalogueRecord {
   String? get category => _cleanValue(values['category']);
 
   /// A case-insensitive category identifier for grouping and filtering.
-  String? get categoryKey => category?.toLowerCase();
+  String? get categoryKey {
+    if (category == null) return null;
+    final companyId = values['hub_company_id'];
+    final categoryId = values['category_id'];
+    final environment = values['hub_environment']?.isNotEmpty == true
+        ? values['hub_environment']!
+        : 'https://mysztech.com/api/';
+    if (companyId != null &&
+        companyId.isNotEmpty &&
+        categoryId != null &&
+        categoryId.isNotEmpty) {
+      return 'hub:${jsonEncode([environment, companyId, categoryId])}';
+    }
+    return category!.toLowerCase();
+  }
 
   static String? _cleanValue(String? value) {
     if (value == null) {

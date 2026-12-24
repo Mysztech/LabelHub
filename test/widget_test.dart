@@ -1,6 +1,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:labelhub/core/presentation/widgets/primary_navigation_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:labelhub/app/app.dart';
@@ -9,6 +10,7 @@ import 'package:labelhub/core/database/database_provider.dart';
 import 'package:labelhub/features/dashboard/presentation/dashboard_page.dart';
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets('shows the LabelHub dashboard', (WidgetTester tester) async {
     final database = await AppDatabase.openForTesting(NativeDatabase.memory());
     addTearDown(database.close);

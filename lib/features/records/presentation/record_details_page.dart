@@ -12,11 +12,13 @@ import '../../../core/presentation/widgets/app_page_content.dart';
 import '../../../core/presentation/widgets/page_heading.dart';
 import '../../../core/validation/import_validation_service.dart';
 import '../../labels/data/label_print_settings_repository.dart';
+import '../../hub_sync/presentation/hub_sign_in_controller.dart';
 import '../../templates/domain/entities/import_template.dart';
 import '../../templates/presentation/active_product_template_provider.dart';
 import '../../printing/data/direct_label_print_service.dart';
 import '../../printing/data/printer_profile_repository.dart';
 import '../data/record_repository.dart';
+import 'catalogue_repository_provider.dart';
 import '../domain/entities/catalogue_record.dart';
 
 class RecordDetailsPage extends ConsumerStatefulWidget {
@@ -43,6 +45,7 @@ class _RecordDetailsPageState extends ConsumerState<RecordDetailsPage> {
   bool _isLoading = true;
   bool _isSaving = false;
   bool _isPrinting = false;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
@@ -59,18 +62,22 @@ class _RecordDetailsPageState extends ConsumerState<RecordDetailsPage> {
   }
 
   Future<RecordRepository> _repository() async {
-    final database = await ref.read(appDatabaseProvider.future);
-    return RecordRepository(database);
+    return ref.read(catalogueRepositoryProvider.future);
   }
 
   Future<void> _loadRecord() async {
+    final generation = ++_loadGeneration;
     try {
       final record = await (await _repository()).getById(widget.recordId);
       final template = await ref.read(activeProductTemplateProvider.future);
-      if (!mounted) {
+      if (!mounted || generation != _loadGeneration) {
         return;
       }
       if (record != null) {
+        for (final controller in _controllers.values) {
+          controller.dispose();
+        }
+        _controllers.clear();
         for (final field in template.fields) {
           _controllers[field.key] = TextEditingController(
             text: record.values[field.key] ?? '',
@@ -79,22 +86,24 @@ class _RecordDetailsPageState extends ConsumerState<RecordDetailsPage> {
       }
       setState(() => _record = record);
     } on Exception catch (error) {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() => _loadError = error);
       }
     } finally {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() => _isLoading = false);
       }
     }
   }
 
   Future<void> _save(ImportTemplate template) async {
+    final generation = _loadGeneration;
     final record = _record;
     if (record == null || !_formKey.currentState!.validate()) {
       return;
     }
     final values = <String, String>{
+      ...record.values,
       for (final field in template.fields)
         field.key: _controllers[field.key]!.text.trim(),
     };
@@ -105,6 +114,7 @@ class _RecordDetailsPageState extends ConsumerState<RecordDetailsPage> {
     );
     final repository = await _repository();
     final hasDuplicate = await repository.hasDuplicateBarcode(updated);
+    if (!mounted || generation != _loadGeneration) return;
     final validation = _validator.validate(
       template: template,
       headers: template.fields.map((field) => field.key).toList(),
@@ -194,9 +204,14 @@ class _RecordDetailsPageState extends ConsumerState<RecordDetailsPage> {
       return;
     }
     setState(() => _isPrinting = true);
+    final generation = _loadGeneration;
     try {
       final database = await ref.read(appDatabaseProvider.future);
       final settings = await LabelPrintSettingsRepository(database).load();
+      final permitted = await (await _repository()).getById(record.id);
+      if (!mounted || generation != _loadGeneration || permitted == null) {
+        return;
+      }
       await DirectLabelPrintService(
         printerProfiles: PrinterProfileRepository(database),
         labelSettings: LabelPrintSettingsRepository(database),
@@ -278,6 +293,16 @@ class _RecordDetailsPageState extends ConsumerState<RecordDetailsPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(hubSignInProvider, (previous, next) {
+      if (previous?.asData?.value != next.asData?.value) {
+        setState(() {
+          _record = null;
+          _isLoading = true;
+          _loadError = null;
+        });
+        _loadRecord();
+      }
+    });
     if (_isLoading) {
       return const AppPageContent(
         children: <Widget>[

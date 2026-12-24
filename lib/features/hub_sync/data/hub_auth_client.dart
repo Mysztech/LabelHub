@@ -103,6 +103,16 @@ class HubAuthClient {
     required String email,
     required String password,
     required String licenseKey,
+  }) async => (await signInWithExpiry(
+    email: email,
+    password: password,
+    licenseKey: licenseKey,
+  )).token;
+
+  Future<HubLogin> signInWithExpiry({
+    required String email,
+    required String password,
+    required String licenseKey,
   }) async {
     final response = await _transport.request(
       'POST',
@@ -122,7 +132,27 @@ class HubAuthClient {
         (data['access_token'] as String).isEmpty) {
       throw const HubException('Invalid sign-in response.');
     }
-    return data['access_token'] as String;
+    final now = DateTime.now().toUtc();
+    DateTime? expiry;
+    if (data['expires_at'] != null) {
+      final raw = data['expires_at'];
+      if (raw is! String ||
+          (expiry = DateTime.tryParse(raw)?.toUtc()) == null) {
+        throw const HubException('Invalid session expiry.');
+      }
+    }
+    if (data['expires_in'] != null) {
+      final seconds = int.tryParse('${data['expires_in']}');
+      if (seconds == null || seconds <= 0) {
+        throw const HubException('Invalid session expiry.');
+      }
+      final candidate = now.add(Duration(seconds: seconds));
+      if (expiry == null || candidate.isBefore(expiry)) expiry = candidate;
+    }
+    if (expiry != null && !expiry.isAfter(now)) {
+      throw const HubException('Session expired. Sign in again.');
+    }
+    return HubLogin(data['access_token'] as String, expiry);
   }
 
   Future<Map<String, dynamic>> verifyUser(String token) async {
@@ -157,6 +187,12 @@ class HubAuthClient {
     }
     throw const HubException('Invalid response from Hub.');
   }
+}
+
+class HubLogin {
+  const HubLogin(this.token, this.expiresAt);
+  final String token;
+  final DateTime? expiresAt;
 }
 
 class HubCompany {

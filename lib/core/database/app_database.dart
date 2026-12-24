@@ -128,16 +128,132 @@ class AppDatabase {
         PRIMARY KEY (company_id, outlet_id, item_id)
       )
     ''');
+    await _executor.runCustom('''
+      CREATE TABLE IF NOT EXISTS hub_categories (
+        company_id TEXT NOT NULL,
+        category_id TEXT NOT NULL,
+        values_json TEXT NOT NULL,
+        PRIMARY KEY (company_id, category_id)
+      )
+    ''');
+    await _executor.runCustom('''
+      CREATE TABLE IF NOT EXISTS hub_scoped_catalogue_links (
+        environment TEXT NOT NULL,
+        company_id TEXT NOT NULL,
+        outlet_id TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE,
+        PRIMARY KEY (environment, company_id, outlet_id, item_id)
+      )
+    ''');
+    await _executor.runCustom('''
+      CREATE TABLE IF NOT EXISTS hub_scoped_variant_links (
+        environment TEXT NOT NULL,
+        company_id TEXT NOT NULL,
+        outlet_id TEXT NOT NULL,
+        parent_item_id TEXT NOT NULL,
+        variant_id TEXT NOT NULL,
+        record_id TEXT NOT NULL UNIQUE REFERENCES records(id) ON DELETE CASCADE,
+        PRIMARY KEY (environment, company_id, outlet_id, parent_item_id, variant_id)
+      )
+    ''');
+    // Existing releases used the production endpoint exclusively.
+    await _executor.runCustom('''
+      INSERT OR IGNORE INTO hub_scoped_catalogue_links
+        (environment, company_id, outlet_id, item_id, record_id)
+      SELECT 'https://mysztech.com/api/', company_id, outlet_id, item_id, record_id
+      FROM hub_catalogue_links
+    ''');
+    await _executor.runCustom('''
+      CREATE TABLE IF NOT EXISTS hub_scoped_categories (
+        environment TEXT NOT NULL, company_id TEXT NOT NULL,
+        category_id TEXT NOT NULL, values_json TEXT NOT NULL,
+        PRIMARY KEY (environment, company_id, category_id)
+      )
+    ''');
+    await _executor.runCustom('''
+      INSERT OR IGNORE INTO hub_scoped_categories
+      SELECT 'https://mysztech.com/api/', company_id, category_id, values_json
+      FROM hub_categories
+    ''');
+    await _executor.runCustom('''
+      CREATE TABLE IF NOT EXISTS hub_scoped_outlet_items (
+        environment TEXT NOT NULL, company_id TEXT NOT NULL,
+        outlet_id TEXT NOT NULL, item_id TEXT NOT NULL, values_json TEXT NOT NULL,
+        PRIMARY KEY (environment, company_id, outlet_id, item_id)
+      )
+    ''');
+    await _executor.runCustom('''
+      INSERT OR IGNORE INTO hub_scoped_outlet_items
+      SELECT 'https://mysztech.com/api/', company_id, outlet_id, item_id, values_json
+      FROM hub_outlet_items
+    ''');
+  }
+
+  Future<void> upsertHubCategories({
+    String environment = 'https://mysztech.com/api/',
+    required String companyId,
+    required List<Map<String, Object?>> categories,
+  }) async {
+    if (environment.trim().isEmpty || companyId.trim().isEmpty) {
+      throw ArgumentError('Company ID is required.');
+    }
+    final transaction = _executor.beginTransaction();
+    try {
+      await transaction.ensureOpen(_executorUser);
+      final ids = <String>{};
+      for (final category in categories) {
+        final id = category['id'];
+        if (id is! String ||
+            id.trim().isEmpty ||
+            category['company_id'] != companyId ||
+            !ids.add(id)) {
+          throw const FormatException('Invalid or out-of-scope category.');
+        }
+        await transaction.runInsert(
+          '''
+          INSERT INTO hub_scoped_categories (environment, company_id, category_id, values_json)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(environment, company_id, category_id) DO UPDATE SET values_json = excluded.values_json
+        ''',
+          [environment, companyId, id, jsonEncode(category)],
+        );
+      }
+      await transaction.send();
+    } catch (_) {
+      await transaction.rollback();
+      rethrow;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> hubCategories(
+    String companyId, {
+    String environment = 'https://mysztech.com/api/',
+  }) async {
+    final rows = await _executor.runSelect(
+      'SELECT values_json FROM hub_scoped_categories WHERE environment = ? AND company_id = ? ORDER BY category_id',
+      [environment, companyId],
+    );
+    return rows
+        .map(
+          (row) => Map<String, dynamic>.from(
+            jsonDecode(row['values_json'] as String) as Map,
+          ),
+        )
+        .toList();
   }
 
   /// Applies validated Hub records without modifying imported records.
   Future<void> upsertHubCatalogue({
+    String environment = 'https://mysztech.com/api/',
     required String companyId,
     required String outletId,
     required String templateId,
     required List<DatabaseHubCatalogueInsert> items,
   }) async {
-    if (companyId.trim().isEmpty || outletId.trim().isEmpty) {
+    if (environment.trim().isEmpty ||
+        companyId.trim().isEmpty ||
+        outletId.trim().isEmpty) {
       throw ArgumentError('Company and outlet IDs are required.');
     }
     final transaction = _executor.beginTransaction();
@@ -146,26 +262,36 @@ class AppDatabase {
       final seen = <String>{};
       final now = DateTime.now().toUtc().toIso8601String();
       for (final item in items) {
-        if (item.externalId.trim().isEmpty || !seen.add(item.externalId)) {
+        final variantId = item.variantId;
+        final identity = jsonEncode([item.externalId, variantId]);
+        if (item.externalId.trim().isEmpty ||
+            (variantId != null && variantId.trim().isEmpty) ||
+            !seen.add(identity)) {
           throw ArgumentError('Duplicate or missing item ID.');
         }
-        final links = await transaction.runSelect(
-          'SELECT record_id FROM hub_catalogue_links WHERE company_id = ? AND outlet_id = ? AND item_id = ?',
-          [companyId, outletId, item.externalId],
-        );
+        final links = variantId == null
+            ? await transaction.runSelect(
+                'SELECT record_id FROM hub_scoped_catalogue_links WHERE environment = ? AND company_id = ? AND outlet_id = ? AND item_id = ?',
+                [environment, companyId, outletId, item.externalId],
+              )
+            : await transaction.runSelect(
+                'SELECT record_id FROM hub_scoped_variant_links WHERE environment = ? AND company_id = ? AND outlet_id = ? AND parent_item_id = ? AND variant_id = ?',
+                [environment, companyId, outletId, item.externalId, variantId],
+              );
         final recordId = links.isEmpty
             ? item.record.id
             : links.single['record_id'] as String;
         if (item.record.barcodeValue.isNotEmpty) {
           final conflicts = await transaction.runSelect(
             '''SELECT r.id FROM records r
-               LEFT JOIN hub_catalogue_links h ON h.record_id = r.id
+               LEFT JOIN hub_scoped_catalogue_links h ON h.record_id = r.id
                WHERE r.template_id = ? AND r.barcode_value = ? AND r.id != ?
-               AND (h.record_id IS NULL OR (h.company_id = ? AND h.outlet_id = ?)) LIMIT 1''',
+               AND (h.record_id IS NULL OR (h.environment = ? AND h.company_id = ? AND h.outlet_id = ?)) LIMIT 1''',
             [
               templateId,
               item.record.barcodeValue,
               recordId,
+              environment,
               companyId,
               outletId,
             ],
@@ -193,9 +319,30 @@ class AppDatabase {
             ],
           );
           await transaction.runInsert(
-            'INSERT INTO hub_catalogue_links (company_id, outlet_id, item_id, record_id) VALUES (?, ?, ?, ?)',
-            [companyId, outletId, item.externalId, recordId],
+            'INSERT INTO hub_scoped_catalogue_links (environment, company_id, outlet_id, item_id, record_id) VALUES (?, ?, ?, ?, ?)',
+            [
+              environment,
+              companyId,
+              outletId,
+              variantId == null
+                  ? item.externalId
+                  : '__labelhub_variant__:$recordId',
+              recordId,
+            ],
           );
+          if (variantId != null) {
+            await transaction.runInsert(
+              'INSERT INTO hub_scoped_variant_links (environment, company_id, outlet_id, parent_item_id, variant_id, record_id) VALUES (?, ?, ?, ?, ?, ?)',
+              [
+                environment,
+                companyId,
+                outletId,
+                item.externalId,
+                variantId,
+                recordId,
+              ],
+            );
+          }
         } else {
           await transaction.runUpdate(
             'UPDATE records SET record_reference = ?, barcode_value = ?, values_json = ?, updated_at = ? WHERE id = ?',
@@ -218,11 +365,14 @@ class AppDatabase {
 
   /// Atomically applies a batch of externally identified items to one outlet.
   Future<void> upsertHubOutletItems({
+    String environment = 'https://mysztech.com/api/',
     required String companyId,
     required String outletId,
     required List<DatabaseHubItem> items,
   }) async {
-    if (companyId.trim().isEmpty || outletId.trim().isEmpty) {
+    if (environment.trim().isEmpty ||
+        companyId.trim().isEmpty ||
+        outletId.trim().isEmpty) {
       throw ArgumentError('Company and outlet IDs are required.');
     }
     final transaction = _executor.beginTransaction();
@@ -237,12 +387,12 @@ class AppDatabase {
         }
         await transaction.runInsert(
           '''
-          INSERT INTO hub_outlet_items (company_id, outlet_id, item_id, values_json)
-          VALUES (?, ?, ?, ?)
-          ON CONFLICT(company_id, outlet_id, item_id) DO UPDATE SET
+          INSERT INTO hub_scoped_outlet_items (environment, company_id, outlet_id, item_id, values_json)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(environment, company_id, outlet_id, item_id) DO UPDATE SET
             values_json = excluded.values_json
         ''',
-          [companyId, outletId, item.id, jsonEncode(item.values)],
+          [environment, companyId, outletId, item.id, jsonEncode(item.values)],
         );
       }
       await transaction.send();
@@ -253,12 +403,13 @@ class AppDatabase {
   }
 
   Future<List<DatabaseHubItem>> hubOutletItems({
+    String environment = 'https://mysztech.com/api/',
     required String companyId,
     required String outletId,
   }) async {
     final rows = await _executor.runSelect(
-      'SELECT item_id, values_json FROM hub_outlet_items WHERE company_id = ? AND outlet_id = ? ORDER BY item_id',
-      [companyId, outletId],
+      'SELECT item_id, values_json FROM hub_scoped_outlet_items WHERE environment = ? AND company_id = ? AND outlet_id = ? ORDER BY item_id',
+      [environment, companyId, outletId],
     );
     return rows
         .map(
@@ -328,10 +479,18 @@ class AppDatabase {
     );
   }
 
-  Future<Set<String>> barcodeValuesForTemplate(String templateId) async {
+  Future<Set<String>> barcodeValuesForTemplate(
+    String templateId, {
+    String? environment,
+    String? companyId,
+    String? outletId,
+  }) async {
     final rows = await _executor.runSelect(
-      'SELECT barcode_value FROM records WHERE template_id = ?',
-      <Object?>[templateId],
+      '''SELECT r.barcode_value FROM records r
+         LEFT JOIN hub_scoped_catalogue_links h ON h.record_id = r.id
+         WHERE r.template_id = ? AND (h.record_id IS NULL OR
+           (h.environment = ? AND h.company_id = ? AND h.outlet_id = ?))''',
+      <Object?>[templateId, environment, companyId, outletId],
     );
     return rows
         .map((Map<String, Object?> row) => row['barcode_value'] as String)
@@ -346,6 +505,47 @@ class AppDatabase {
         ORDER BY updated_at DESC, record_reference COLLATE NOCASE ASC
       ''', const <Object?>[]);
     return rows.map(DatabaseRecord.fromRow).toList();
+  }
+
+  /// Local imports remain visible; Hub rows require an exact authorized scope.
+  Future<List<DatabaseRecord>> recordsForHubScope({
+    String? environment,
+    String? companyId,
+    String? outletId,
+  }) async {
+    final rows = await _executor.runSelect(
+      '''
+      SELECT r.id, r.template_id, r.record_reference, r.barcode_value,
+        r.values_json, r.created_at, r.updated_at
+      FROM records r
+      LEFT JOIN hub_scoped_catalogue_links h ON h.record_id = r.id
+      WHERE h.record_id IS NULL OR
+        (h.environment = ? AND h.company_id = ? AND h.outlet_id = ?)
+      ORDER BY r.updated_at DESC, r.record_reference COLLATE NOCASE ASC
+    ''',
+      [environment, companyId, outletId],
+    );
+    return rows.map(DatabaseRecord.fromRow).toList();
+  }
+
+  Future<DatabaseRecord?> recordByIdForHubScope(
+    String id, {
+    String? environment,
+    String? companyId,
+    String? outletId,
+  }) async {
+    final rows = await _executor.runSelect(
+      '''
+      SELECT r.id, r.template_id, r.record_reference, r.barcode_value,
+        r.values_json, r.created_at, r.updated_at
+      FROM records r
+      LEFT JOIN hub_scoped_catalogue_links h ON h.record_id = r.id
+      WHERE r.id = ? AND (h.record_id IS NULL OR
+        (h.environment = ? AND h.company_id = ? AND h.outlet_id = ?))
+    ''',
+      [id, environment, companyId, outletId],
+    );
+    return rows.isEmpty ? null : DatabaseRecord.fromRow(rows.single);
   }
 
   Future<DatabaseRecord?> recordById(String id) async {
@@ -368,14 +568,27 @@ class AppDatabase {
     required String templateId,
     required String barcodeValue,
     required String recordId,
+    String? environment,
+    String? companyId,
+    String? outletId,
   }) async {
     final rows = await _executor.runSelect(
       '''
-        SELECT id FROM records
-        WHERE template_id = ? AND barcode_value = ? AND id != ?
+        SELECT r.id FROM records r
+        LEFT JOIN hub_scoped_catalogue_links h ON h.record_id = r.id
+        WHERE r.template_id = ? AND r.barcode_value = ? AND r.id != ?
+          AND (h.record_id IS NULL OR
+            (h.environment = ? AND h.company_id = ? AND h.outlet_id = ?))
         LIMIT 1
       ''',
-      <Object?>[templateId, barcodeValue, recordId],
+      <Object?>[
+        templateId,
+        barcodeValue,
+        recordId,
+        environment,
+        companyId,
+        outletId,
+      ],
     );
     return rows.isNotEmpty;
   }
@@ -591,9 +804,11 @@ class DatabaseHubCatalogueInsert {
   const DatabaseHubCatalogueInsert({
     required this.externalId,
     required this.record,
+    this.variantId,
   });
   final String externalId;
   final DatabaseRecordInsert record;
+  final String? variantId;
 }
 
 class _AppDatabaseExecutorUser implements QueryExecutorUser {

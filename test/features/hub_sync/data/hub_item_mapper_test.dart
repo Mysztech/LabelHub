@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:labelhub/features/hub_sync/data/hub_item_mapper.dart';
+import 'package:labelhub/features/hub_sync/data/hub_variant.dart';
 import 'package:labelhub/features/templates/data/builtin_templates.dart';
 
 void main() {
@@ -92,6 +93,39 @@ void main() {
     expect(mapped.row.values['price'], '');
   });
 
+  test(
+    'maps a variant using its own full price, identity and optional barcode',
+    () {
+      final parent = item()..['price'] = 99;
+      final variant = mapper.mapVariant(
+        parent,
+        const HubVariant(id: 'variant-small', name: 'Kecik', rawPrice: 15),
+        productTemplate,
+      );
+      expect(variant.row.isValid, isTrue);
+      expect(variant.externalId, 'variant-small');
+      expect(variant.row.values['hub_parent_item_id'], 'item-1');
+      expect(variant.row.values['hub_variant_id'], 'variant-small');
+      expect(variant.row.values['item_name'], 'Burger - Kecik');
+      expect(variant.row.values['price'], '15');
+      expect(variant.row.values['barcode'], '');
+      final missing = mapper.mapVariant(
+        parent,
+        const HubVariant(id: 'v2', name: 'Besar'),
+        productTemplate,
+      );
+      expect(missing.row.values['price'], '');
+      expect(
+        () => mapper.mapVariant(
+          parent..['outlet_pricing_enabled'] = true,
+          const HubVariant(id: 'v', name: 'A', rawPrice: 15),
+          productTemplate,
+        ),
+        throwsA(isA<HubUnsupportedFeatureException>()),
+      );
+    },
+  );
+
   test('reports unsupported features while preserving data validation', () {
     void expectUnsupported(Map<String, dynamic> value, String message) {
       expect(
@@ -108,7 +142,7 @@ void main() {
 
     expectUnsupported(
       item()..['variants_enabled'] = true,
-      'Products with variants are not supported.',
+      'Select an individual variant to import this product.',
     );
     expectUnsupported(
       item()..['outlet_pricing_enabled'] = true,

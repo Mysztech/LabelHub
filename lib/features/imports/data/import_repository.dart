@@ -5,13 +5,27 @@ import '../../../core/validation/import_validation_service.dart';
 import '../../templates/domain/entities/import_template.dart';
 
 class ImportRepository {
-  ImportRepository(this._database, {Uuid uuid = const Uuid()}) : _uuid = uuid;
+  ImportRepository(
+    this._database, {
+    Uuid uuid = const Uuid(),
+    this.environment,
+    this.companyId,
+    this.outletId,
+  }) : _uuid = uuid;
 
   final AppDatabase _database;
   final Uuid _uuid;
+  final String? environment;
+  final String? companyId;
+  final String? outletId;
 
   Future<Set<String>> existingBarcodes(ImportTemplate template) {
-    return _database.barcodeValuesForTemplate(template.id);
+    return _database.barcodeValuesForTemplate(
+      template.id,
+      environment: environment,
+      companyId: companyId,
+      outletId: outletId,
+    );
   }
 
   Future<void> saveValidRows({

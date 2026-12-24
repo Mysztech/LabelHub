@@ -12,9 +12,10 @@ import '../../../core/presentation/widgets/page_heading.dart';
 import '../../../core/printing/printer_catalog.dart';
 import '../../../core/printing/tspl_label_command_encoder.dart';
 import '../../labels/data/label_print_settings_repository.dart';
+import '../../hub_sync/presentation/hub_sign_in_controller.dart';
 import '../../printing/data/direct_label_print_service.dart';
 import '../../printing/data/printer_profile_repository.dart';
-import '../data/record_repository.dart';
+import 'catalogue_repository_provider.dart';
 import '../domain/entities/catalogue_record.dart';
 
 class RecordsPage extends ConsumerStatefulWidget {
@@ -35,6 +36,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
   Object? _loadError;
   bool _isLoading = true;
   bool _isPrinting = false;
+  int _loadGeneration = 0;
   final Set<String> _selectedRecordIds = <String>{};
 
   @override
@@ -50,23 +52,25 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
   }
 
   Future<void> _loadRecords() async {
+    final generation = ++_loadGeneration;
     setState(() {
       _isLoading = true;
       _loadError = null;
     });
     try {
-      final database = await ref.read(appDatabaseProvider.future);
-      final records = await RecordRepository(database).list();
-      if (!mounted) {
+      final records = await (await ref.read(
+        catalogueRepositoryProvider.future,
+      )).list();
+      if (!mounted || generation != _loadGeneration) {
         return;
       }
       setState(() => _records = records);
     } on Exception catch (error) {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() => _loadError = error);
       }
     } finally {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() => _isLoading = false);
       }
     }
@@ -194,11 +198,12 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
     });
 
     try {
-      final database = await ref.read(appDatabaseProvider.future);
       final recordsToDelete = _records
           .where((r) => idsToDelete.contains(r.id))
           .toList();
-      await RecordRepository(database).deleteMany(recordsToDelete);
+      await (await ref.read(
+        catalogueRepositoryProvider.future,
+      )).deleteMany(recordsToDelete);
 
       _selectedRecordIds.clear();
       await _loadRecords();
@@ -213,6 +218,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
   }
 
   Future<void> _printSelected() async {
+    final generation = _loadGeneration;
     final idsToPrint = _selectedRecordIds.toList();
     if (idsToPrint.isEmpty) return;
 
@@ -232,6 +238,15 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
     try {
       final database = await ref.read(appDatabaseProvider.future);
       final settings = await LabelPrintSettingsRepository(database).load();
+      final repository = await ref.read(catalogueRepositoryProvider.future);
+      final permitted = (await repository.list())
+          .map((record) => record.id)
+          .toSet();
+      if (!mounted ||
+          generation != _loadGeneration ||
+          recordsToPrint.any((record) => !permitted.contains(record.id))) {
+        return;
+      }
       await DirectLabelPrintService(
         printerProfiles: PrinterProfileRepository(database),
         labelSettings: LabelPrintSettingsRepository(database),
@@ -291,6 +306,16 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(hubSignInProvider, (previous, next) {
+      if (previous?.asData?.value != next.asData?.value) {
+        setState(() {
+          _records = [];
+          _selectedRecordIds.clear();
+          _categoryKey = null;
+        });
+        _loadRecords();
+      }
+    });
     final records = _visibleRecords;
     return Stack(
       children: <Widget>[

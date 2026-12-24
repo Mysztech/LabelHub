@@ -9,7 +9,7 @@ import '../../../core/presentation/widgets/app_page_content.dart';
 import '../../printing/data/printer_profile_repository.dart';
 import '../../hub_sync/presentation/hub_sign_in_controller.dart';
 import '../../printing/domain/entities/printer_profile.dart';
-import '../../records/data/record_repository.dart';
+import '../../records/presentation/catalogue_repository_provider.dart';
 import '../../records/domain/entities/catalogue_record.dart';
 
 class DashboardPage extends ConsumerStatefulWidget {
@@ -23,6 +23,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   _DashboardSnapshot? _snapshot;
   Object? _loadError;
   bool _isLoading = true;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
@@ -34,15 +35,19 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     if (!mounted) {
       return;
     }
+    final generation = ++_loadGeneration;
     setState(() {
       _isLoading = true;
       _loadError = null;
+      _snapshot = null;
     });
     try {
       final database = await ref.read(appDatabaseProvider.future);
       final printerProfiles = PrinterProfileRepository(database);
       final results = await Future.wait<Object?>(<Future<Object?>>[
-        RecordRepository(database).list(),
+        ref
+            .read(catalogueRepositoryProvider.future)
+            .then((repository) => repository.list()),
         printerProfiles.list(),
         printerProfiles.defaultProfileId(),
       ]);
@@ -60,7 +65,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           break;
         }
       }
-      if (!mounted) {
+      if (!mounted || generation != _loadGeneration) {
         return;
       }
       setState(
@@ -70,11 +75,11 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         ),
       );
     } on Exception catch (error) {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() => _loadError = error);
       }
     } finally {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() => _isLoading = false);
       }
     }
@@ -82,6 +87,9 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(hubSignInProvider, (previous, next) {
+      if (previous?.asData?.value != next.asData?.value) _loadDashboard();
+    });
     return AppPageContent(
       children: <Widget>[
         if (_isLoading)
