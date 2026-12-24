@@ -91,4 +91,49 @@ void main() {
     expect(mapped.row.isValid, isTrue);
     expect(mapped.row.values['price'], '');
   });
+
+  test('reports unsupported features while preserving data validation', () {
+    void expectUnsupported(Map<String, dynamic> value, String message) {
+      expect(
+        () => mapper.map(value, productTemplate),
+        throwsA(
+          isA<HubUnsupportedFeatureException>().having(
+            (e) => e.message,
+            'message',
+            message,
+          ),
+        ),
+      );
+    }
+
+    expectUnsupported(
+      item()..['variants_enabled'] = true,
+      'Products with variants are not supported.',
+    );
+    expectUnsupported(
+      item()..['outlet_pricing_enabled'] = true,
+      'Products with outlet-specific pricing are not supported.',
+    );
+    expectUnsupported(
+      item()
+        ..['variants_enabled'] = true
+        ..['outlet_pricing_enabled'] = true,
+      'Products with variants and outlet-specific pricing are not supported.',
+    );
+    expect(
+      () => mapper.map(
+        item()
+          ..['variants_enabled'] = true
+          ..['price'] = 'invalid',
+        productTemplate,
+      ),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          'Invalid price.',
+        ),
+      ),
+    );
+  });
 }

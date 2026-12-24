@@ -32,10 +32,20 @@ class HubItemMapper {
             !double.parse(priceText).isFinite)) {
       throw const FormatException('Invalid price.');
     }
-    if (item['variants_enabled'] == true ||
+    if (item['variants_enabled'] == true &&
         item['outlet_pricing_enabled'] == true) {
-      throw const FormatException(
-        'Variant or outlet pricing requires a verified pricing contract.',
+      throw const HubUnsupportedFeatureException(
+        'Products with variants and outlet-specific pricing are not supported.',
+      );
+    }
+    if (item['variants_enabled'] == true) {
+      throw const HubUnsupportedFeatureException(
+        'Products with variants are not supported.',
+      );
+    }
+    if (item['outlet_pricing_enabled'] == true) {
+      throw const HubUnsupportedFeatureException(
+        'Products with outlet-specific pricing are not supported.',
       );
     }
     final values = <String, String>{
@@ -63,6 +73,10 @@ class HubItemMapper {
     }
     return value;
   }
+}
+
+class HubUnsupportedFeatureException extends FormatException {
+  const HubUnsupportedFeatureException(super.message);
 }
 
 class HubMappedItem {

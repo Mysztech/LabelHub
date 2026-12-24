@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/database_provider.dart';
@@ -9,6 +10,7 @@ import '../data/hub_auth_client.dart';
 import '../data/hub_catalogue_repository.dart';
 import '../data/hub_item_mapper.dart';
 import '../data/hub_items_client.dart';
+import '../data/hub_skipped_report.dart';
 import '../../templates/domain/entities/import_template.dart';
 import '../../templates/presentation/active_product_template_provider.dart';
 import 'hub_sign_in_controller.dart';
@@ -21,8 +23,14 @@ final hubItemsClientProvider = Provider<HubItemsClient>(
 class _HubPreviewItem {
   const _HubPreviewItem(this.item, this.error, this.variants);
   final Map<String, dynamic> item;
-  final String? error;
+  final _HubValidationIssue? error;
   final String? variants;
+}
+
+class _HubValidationIssue {
+  const _HubValidationIssue(this.message, {this.unsupported = false});
+  final String message;
+  final bool unsupported;
 }
 
 class HubSyncCard extends ConsumerStatefulWidget {
@@ -45,7 +53,7 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
   int _lastPage = 0;
   int _requestId = 0;
 
-  String? _validationError(
+  _HubValidationIssue? _validationError(
     Map<String, dynamic> item,
     HubSession session,
     ImportTemplate template,
@@ -58,11 +66,15 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
       );
       final mapped = const HubItemMapper().map(item, template);
       if (!mapped.row.isValid) {
-        return mapped.row.issues.map((issue) => issue.message).join(' ');
+        return _HubValidationIssue(
+          mapped.row.issues.map((issue) => issue.message).join(' '),
+        );
       }
       return null;
+    } on HubUnsupportedFeatureException catch (error) {
+      return _HubValidationIssue(error.message, unsupported: true);
     } on FormatException catch (error) {
-      return error.message;
+      return _HubValidationIssue(error.message);
     }
   }
 
@@ -94,6 +106,72 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
       _lastPage = 0;
       _imported = 0;
     });
+  }
+
+  void _showSkippedItems(List<_HubPreviewItem> items) {
+    final groups = <String, List<_HubPreviewItem>>{};
+    for (final item in items) {
+      final error = item.error;
+      if (error != null) groups.putIfAbsent(error.message, () => []).add(item);
+    }
+    final report = const HubSkippedReport().encode({
+      for (final group in groups.entries)
+        group.key: group.value.map((item) => item.item).toList(),
+    });
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Skipped items'),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final group in groups.entries) ...[
+                  Text(
+                    group.value.first.error!.unsupported
+                        ? 'Unsupported product feature'
+                        : 'Product data or other issue',
+                    style: Theme.of(dialogContext).textTheme.labelLarge,
+                  ),
+                  Text(
+                    '${group.key} (${group.value.length})',
+                    style: Theme.of(dialogContext).textTheme.titleSmall,
+                  ),
+                  for (final item in group.value)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('${item.item['name'] ?? 'Unnamed item'}'),
+                      subtitle: Text('ID: ${item.item['id'] ?? 'Unavailable'}'),
+                    ),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(dialogContext);
+              await Clipboard.setData(ClipboardData(text: report));
+              if (!dialogContext.mounted) return;
+              Navigator.pop(dialogContext);
+              messenger.showSnackBar(
+                const SnackBar(content: Text('Skipped items copied')),
+              );
+            },
+            child: const Text('Copy JSON report'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _fetch(HubSession session) async {
@@ -182,7 +260,12 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
         _imported = results.where((error) => error == null).length;
         _items = items.map((item) {
           if (item.error != null) return item;
-          return _HubPreviewItem(item.item, results[index++], item.variants);
+          final error = results[index++];
+          return _HubPreviewItem(
+            item.item,
+            error == null ? null : _HubValidationIssue(error),
+            item.variants,
+          );
         }).toList();
       });
     } catch (_) {
@@ -360,7 +443,23 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
               Text(
                 'Skipped by validation: ${items.where((item) => item.error != null).length}',
               ),
+              if (items.any((item) => item.error != null)) ...[
+                Text(
+                  'Unsupported features: ${items.where((item) => item.error?.unsupported == true).length}',
+                ),
+                Text(
+                  'Other issues (including invalid data): ${items.where((item) => item.error != null && !item.error!.unsupported).length}',
+                ),
+              ],
               Text('Imported: $_imported'),
+              if (items.any((item) => item.error != null))
+                TextButton.icon(
+                  onPressed: () => _showSkippedItems(items),
+                  icon: const Icon(Icons.list_alt),
+                  label: Text(
+                    'View skipped items (${items.where((item) => item.error != null).length})',
+                  ),
+                ),
               if (_saving) const LinearProgressIndicator(),
               FilledButton(
                 onPressed:
@@ -376,7 +475,7 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
                   contentPadding: EdgeInsets.zero,
                   title: Text('${preview.item['name'] ?? 'Unnamed item'}'),
                   subtitle: Text(
-                    'SKU: ${preview.item['sku'] ?? '—'}  •  Barcode: ${preview.item['barcode'] ?? '—'}  •  Price: ${TextUtils.formatPrice(preview.item['price']?.toString() ?? '')}  •  Unit: ${preview.item['unit'] ?? '—'}${preview.variants == null ? '' : '\n${preview.variants}'}${preview.error == null ? '' : '\nSkipped: ${preview.error}'}',
+                    'SKU: ${preview.item['sku'] ?? '—'}  •  Barcode: ${preview.item['barcode'] ?? '—'}  •  Price: ${TextUtils.formatPrice(preview.item['price']?.toString() ?? '')}  •  Unit: ${preview.item['unit'] ?? '—'}${preview.variants == null ? '' : '\n${preview.variants}'}${preview.error == null ? '' : '\nSkipped: ${preview.error!.message}'}',
                   ),
                 ),
             ],

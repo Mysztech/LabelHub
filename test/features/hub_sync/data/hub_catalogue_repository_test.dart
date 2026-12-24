@@ -13,6 +13,7 @@ void main() {
         {'id': 'item'},
         'company',
         'outlet',
+        outletScopeConfirmed: false,
       ),
       throwsFormatException,
     );
@@ -33,6 +34,48 @@ void main() {
       returnsNormally,
     );
   });
+  test(
+    'confirmed outlet scope permits omitted IDs but rejects explicit mismatches',
+    () async {
+      final db = await AppDatabase.openForTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final hub = HubCatalogueRepository(db);
+      final item = <String, dynamic>{
+        'id': 'v2-item',
+        'name': 'Tea',
+        'sku': 'TEA',
+        'barcode': '00123',
+        'price': '8.00',
+      };
+      Future<List<String?>> sync(
+        Map<String, dynamic> value, {
+        bool confirmed = false,
+      }) => hub.syncItems(
+        companyId: 'company',
+        outletId: 'outlet',
+        template: productTemplate,
+        items: [value],
+        outletScopeConfirmed: confirmed,
+      );
+      expect((await sync(item)).single, isNotNull);
+      expect(
+        (await sync({...item, 'company_id': 'other'}, confirmed: true)).single,
+        isNotNull,
+      );
+      expect(
+        (await sync({...item, 'outlet_id': 'other'}, confirmed: true)).single,
+        isNotNull,
+      );
+      expect(
+        (await sync({...item, 'outlet_id': null}, confirmed: true)).single,
+        isNotNull,
+      );
+      expect((await sync(item, confirmed: true)).single, isNull);
+      final records = await RecordRepository(db).list();
+      expect(records.single.name, 'Tea');
+      expect(records.single.barcodeValue, '00123');
+    },
+  );
   test(
     'maps only an exact non-deleted outlet price without assuming a fallback',
     () {
@@ -190,7 +233,15 @@ void main() {
         companyId: company,
         outletId: outlet,
         template: productTemplate,
-        items: items,
+        items: items
+            .map(
+              (item) => <String, dynamic>{
+                'company_id': company,
+                'outlet_id': outlet,
+                ...item,
+              },
+            )
+            .toList(),
       );
       expect(await sync('a', 'north', [item('1', '001'), item('2', '001')]), [
         null,

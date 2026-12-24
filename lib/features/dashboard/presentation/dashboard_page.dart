@@ -179,11 +179,18 @@ class _InstallMysztechLink extends StatelessWidget {
       const SizedBox(height: 8),
       Container(
         decoration: const BoxDecoration(
-          gradient: AppTheme.navyGradient,
+          gradient: LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [Color(0xFF0284C7), Color(0xFF38BDF8)],
+          ),
           borderRadius: BorderRadius.all(Radius.circular(12)),
         ),
         child: FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: Colors.transparent),
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            foregroundColor: Colors.white,
+          ),
           onPressed: () => _openPlayStore(context),
           icon: const Icon(Icons.file_download_outlined),
           label: const Text('Install from Play Store'),

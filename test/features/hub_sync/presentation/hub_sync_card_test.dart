@@ -1,18 +1,24 @@
 import 'dart:convert';
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:labelhub/core/database/app_database.dart';
+import 'package:labelhub/core/database/database_provider.dart';
 import 'package:labelhub/features/hub_sync/data/hub_auth_client.dart';
 import 'package:labelhub/features/hub_sync/data/hub_items_client.dart';
 import 'package:labelhub/features/hub_sync/presentation/hub_sign_in_controller.dart';
 import 'package:labelhub/features/hub_sync/presentation/hub_sync_card.dart';
+import 'package:labelhub/features/records/data/record_repository.dart';
 import 'package:labelhub/features/templates/data/builtin_templates.dart';
 import 'package:labelhub/features/templates/presentation/active_product_template_provider.dart';
 
 class FakeTransport implements HubTransport {
-  FakeTransport({this.otherCompany = false});
+  FakeTransport({this.otherCompany = false, this.items});
   final bool otherCompany;
+  final List<Map<String, dynamic>>? items;
   final licenseKeys = <String>[];
   final outletHeaders = <String?>[];
   @override
@@ -45,9 +51,18 @@ class FakeTransport implements HubTransport {
     }
     if (uri.path.endsWith('items/list')) {
       outletHeaders.add(headers['outlet-id']);
-      return const HubResponse(
+      final data =
+          items ??
+          [
+            {'id': 'item-1', 'name': 'Tea', 'barcode': '00123'},
+          ];
+      return HubResponse(
         200,
-        '{"is_success":true,"data":[{"id":"item-1","name":"Tea","barcode":"00123"}],"paginator":{"total":1,"lastPage":1}}',
+        jsonEncode({
+          'is_success': true,
+          'data': data,
+          'paginator': {'total': data.length, 'lastPage': 1},
+        }),
       );
     }
     return const HubResponse(200, '{"id":1,"name":"Tester"}');
@@ -120,7 +135,54 @@ void main() {
   });
 
   testWidgets('fetches a preview for the selected outlet', (tester) async {
-    final transport = FakeTransport();
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    String? copiedReport;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copiedReport = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final database = await AppDatabase.openForTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final transport = FakeTransport(
+      items: [
+        {'id': 'item-1', 'name': 'Tea', 'barcode': '00123'},
+        {'id': 'item-2', 'name': 'NG Cina', 'price': '8.00'},
+        {'id': 'item-3', 'name': 'Wrong outlet', 'outlet_id': '1'},
+        {'id': 'item-4', 'name': 'Bad barcode', 'barcode': 'bad\nbarcode'},
+        {
+          'id': 'item-5',
+          'name': 'Variant A',
+          'variants_enabled': true,
+          'access_token': 'hidden-token',
+          'variant_option_json':
+              '[{"name":"Large","password":"hidden-password"}]',
+        },
+        {'id': 'item-6', 'name': 'Variant B', 'variants_enabled': true},
+        {
+          'id': 'item-7',
+          'name': 'Outlet price',
+          'outlet_pricing_enabled': true,
+        },
+        {
+          'id': 'item-8',
+          'name': 'Both',
+          'variants_enabled': true,
+          'outlet_pricing_enabled': true,
+        },
+      ],
+    );
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -130,6 +192,7 @@ void main() {
           hubItemsClientProvider.overrideWithValue(
             HubItemsClient(transport: transport),
           ),
+          appDatabaseProvider.overrideWith((ref) async => database),
           activeProductTemplateProvider.overrideWith(
             (ref) async => productTemplate,
           ),
@@ -175,10 +238,71 @@ void main() {
     await tester.tap(find.text('Fetch Hub items'));
     await tester.pumpAndSettle();
     expect(transport.outletHeaders, ['2']);
-    expect(find.text('Fetched 1 items'), findsOneWidget);
+    expect(find.text('Fetched 8 items'), findsOneWidget);
+    expect(find.text('Skipped by validation: 6'), findsOneWidget);
+    expect(find.text('Unsupported features: 4'), findsOneWidget);
+    expect(
+      find.text('Other issues (including invalid data): 2'),
+      findsOneWidget,
+    );
     expect(find.text('Tea'), findsOneWidget);
     expect(find.textContaining('00123'), findsOneWidget);
     expect(find.text('Save validated items'), findsOneWidget);
+    await tester.ensureVisible(find.text('View skipped items (6)'));
+    await tester.tap(find.text('View skipped items (6)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Skipped items'), findsOneWidget);
+    expect(
+      find.textContaining('Products with variants are not supported. (2)'),
+      findsOneWidget,
+    );
+    expect(find.text('Unsupported product feature'), findsWidgets);
+    expect(find.text('Product data or other issue'), findsWidgets);
+    await tester.tap(find.text('Copy JSON report'));
+    await tester.pumpAndSettle();
+    final report = copiedReport!;
+    final decoded = jsonDecode(report) as Map<String, dynamic>;
+    expect(decoded['skipped_count'], 6);
+    for (final name in [
+      'Variant A',
+      'Variant B',
+      'Outlet price',
+      'Bad barcode',
+      'Wrong outlet',
+      'Both',
+    ]) {
+      expect(report, contains(name));
+    }
+    expect(report, contains('item-5'));
+    expect(report, contains('validation_reason'));
+    expect(
+      report,
+      contains('Products with outlet-specific pricing are not supported.'),
+    );
+    expect(
+      report,
+      contains(
+        'Products with variants and outlet-specific pricing are not supported.',
+      ),
+    );
+    expect(report, contains('[redacted]'));
+    expect(report, isNot(contains('hidden-token')));
+    expect(report, isNot(contains('hidden-password')));
+    final save = find.widgetWithText(FilledButton, 'Save validated items');
+    expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Imported: 2'), findsOneWidget);
+    final repository = RecordRepository(database);
+    var records = await repository.list();
+    expect(records.length, 2);
+    final ids = records.map((record) => record.id).toSet();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    records = await repository.list();
+    expect(records.length, 2);
+    expect(records.map((record) => record.id).toSet(), ids);
     expect(find.text('password'), findsNothing);
     expect(find.text('license'), findsNothing);
   });

@@ -11,16 +11,25 @@ class HubCatalogueRepository {
   final AppDatabase _database;
   final Uuid _uuid;
 
+  // The V2 items endpoint filters by the authenticated outlet-id header.
+  static const bool outletScopedResponseConfirmed = true;
+
   Future<List<String?>> syncItems({
     required String companyId,
     required String outletId,
     required ImportTemplate template,
     required List<Map<String, dynamic>> items,
+    bool outletScopeConfirmed = outletScopedResponseConfirmed,
   }) async {
     final results = <String?>[];
     for (final item in items) {
       try {
-        verifyScope(item, companyId, outletId);
+        verifyScope(
+          item,
+          companyId,
+          outletId,
+          outletScopeConfirmed: outletScopeConfirmed,
+        );
         await upsertVerifiedItems(
           companyId: companyId,
           outletId: outletId,
@@ -38,12 +47,18 @@ class HubCatalogueRepository {
   static void verifyScope(
     Map<String, dynamic> item,
     String companyId,
-    String outletId,
-  ) {
+    String outletId, {
+    bool outletScopeConfirmed = outletScopedResponseConfirmed,
+  }) {
     if (companyId.trim().isEmpty ||
         outletId.trim().isEmpty ||
-        item['company_id']?.toString() != companyId ||
-        item['outlet_id']?.toString() != outletId) {
+        (item.containsKey('company_id') &&
+            item['company_id']?.toString() != companyId) ||
+        (item.containsKey('outlet_id') &&
+            item['outlet_id']?.toString() != outletId) ||
+        (!outletScopeConfirmed &&
+            (!item.containsKey('company_id') ||
+                !item.containsKey('outlet_id')))) {
       throw const FormatException(
         'Item company and outlet membership could not be verified.',
       );
