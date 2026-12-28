@@ -54,7 +54,7 @@ class FakeTransport implements HubTransport {
     if (uri.path.endsWith('categories/list')) {
       return const HubResponse(
         200,
-        '{"is_success":true,"data":[{"id":"cat-1","name":" Drinks ","company_id":"COMPANY_ID"}],"paginator":{"total":1,"lastPage":1}}',
+        '{"is_success":true,"data":[{"id":"cat-1","name":" Drinks ","company_id":"COMPANY_ID"},{"id":"cat-2","name":"Food","company_id":"COMPANY_ID"}],"paginator":{"total":2,"lastPage":1}}',
       );
     }
     if (uri.path.endsWith('items/list')) {
@@ -68,7 +68,9 @@ class FakeTransport implements HubTransport {
         200,
         jsonEncode({
           'is_success': true,
-          'data': data,
+          'data': data
+              .map((item) => {'category_id': 'cat-1', ...item})
+              .toList(),
           'paginator': {'total': data.length, 'lastPage': 1},
         }),
       );
@@ -202,6 +204,7 @@ void main() {
           'variants_enabled': true,
           'outlet_pricing_enabled': true,
         },
+        {'id': 'item-9', 'name': 'Unselected food', 'category_id': 'cat-2'},
       ],
     );
     await tester.pumpWidget(
@@ -254,16 +257,56 @@ void main() {
     await tester.tap(find.text('North').last);
     await tester.pumpAndSettle();
     expect(find.text('North'), findsOneWidget);
+    await tester.tap(find.text('0 categories selected'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Drinks'));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 categories selected'), findsOneWidget);
     await tester.tap(find.text('North'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('South').last);
     await tester.pumpAndSettle();
     expect(find.text('South'), findsOneWidget);
+    expect(find.text('0 categories selected'), findsOneWidget);
+    final fetch = find.widgetWithText(OutlinedButton, 'Fetch Hub items');
+    expect(tester.widget<OutlinedButton>(fetch).onPressed, isNull);
+    await tester.tap(find.text('0 categories selected'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select all'));
+    await tester.pump();
+    expect(find.text('2 categories selected'), findsOneWidget);
+    await tester.tap(find.text('Clear selection'));
+    await tester.pump();
+    expect(find.text('0 categories selected'), findsNWidgets(2));
+    await tester.tap(find.text('Select all'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 categories selected'), findsOneWidget);
+    await tester.tap(find.text('0 categories selected'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Search categories'),
+      'drink',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Food'), findsNothing);
+    await tester.tap(find.text('Drinks'));
+    await tester.ensureVisible(find.text('Apply'));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.text('1 categories selected'), findsOneWidget);
     await tester.ensureVisible(find.text('Fetch Hub items'));
     await tester.tap(find.text('Fetch Hub items'));
     await tester.pumpAndSettle();
     expect(transport.outletHeaders, ['2']);
     expect(find.text('Fetched 8 items'), findsOneWidget);
+    expect(find.text('Unselected food'), findsNothing);
     expect(find.text('Skipped by validation: 6'), findsOneWidget);
     expect(find.text('Unsupported features: 2'), findsOneWidget);
     expect(
@@ -279,7 +322,7 @@ void main() {
     expect(find.text('Skipped items'), findsOneWidget);
     expect(
       find.textContaining(
-        'Products with outlet-specific pricing are not supported. (1)',
+        'The outlet-specific selling price could not be verified for this product. (1)',
       ),
       findsOneWidget,
     );
@@ -306,12 +349,14 @@ void main() {
     expect(report, contains('validation_reason'));
     expect(
       report,
-      contains('Products with outlet-specific pricing are not supported.'),
+      contains(
+        'The outlet-specific selling price could not be verified for this product.',
+      ),
     );
     expect(
       report,
       contains(
-        'Products with variants and outlet-specific pricing are not supported.',
+        'The outlet-specific selling price could not be verified for these variants.',
       ),
     );
     expect(report, contains('[redacted]'));
@@ -345,7 +390,7 @@ void main() {
       records.singleWhere((record) => record.name == 'Tea').category,
       'Drinks',
     );
-    expect((await database.hubCategories('COMPANY_ID')).single['id'], 'cat-1');
+    expect((await database.hubCategories('COMPANY_ID')).length, 2);
     final cachedVariants = await database.hubOutletItems(
       companyId: 'COMPANY_ID',
       outletId: '2',
@@ -360,6 +405,16 @@ void main() {
     records = await repository.list();
     expect(records.length, 4);
     expect(records.map((record) => record.id).toSet(), ids);
+    await tester.ensureVisible(find.text('1 categories selected'));
+    await tester.tap(find.text('1 categories selected'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear selection'));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 categories selected'), findsOneWidget);
+    expect(tester.widget<OutlinedButton>(fetch).onPressed, isNull);
+    expect(find.text('Fetched 8 items'), findsNothing);
+    expect((await repository.list()).length, 4);
     expect(find.text('password'), findsNothing);
     expect(find.text('license'), findsNothing);
   });

@@ -3,9 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/utilities/text_utils.dart';
+import '../../../core/utilities/barcode_value.dart';
 import '../../../core/database/database_provider.dart';
 import '../../../core/presentation/widgets/app_page_content.dart';
 import '../../../core/presentation/widgets/page_heading.dart';
@@ -19,9 +21,10 @@ import 'catalogue_repository_provider.dart';
 import '../domain/entities/catalogue_record.dart';
 
 class RecordsPage extends ConsumerStatefulWidget {
-  const RecordsPage({this.printerCatalog, super.key});
+  const RecordsPage({this.printerCatalog, this.scanBarcode, super.key});
 
   final PrinterCatalog? printerCatalog;
+  final Future<String?> Function(BuildContext context)? scanBarcode;
 
   @override
   ConsumerState<RecordsPage> createState() => _RecordsPageState();
@@ -29,8 +32,10 @@ class RecordsPage extends ConsumerStatefulWidget {
 
 class _RecordsPageState extends ConsumerState<RecordsPage> {
   final _searchController = SearchController();
+  final _searchFocus = FocusNode();
   List<CatalogueRecord> _records = const <CatalogueRecord>[];
   String _query = '';
+  String? _scannedBarcode;
   String? _categoryKey;
   _RecordSort _sort = _RecordSort.sku;
   Object? _loadError;
@@ -48,6 +53,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -86,6 +92,10 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
   List<CatalogueRecord> get _visibleRecords {
     final query = _query.trim().toLowerCase();
     final records = _records.where((CatalogueRecord record) {
+      if (_scannedBarcode case final barcode?) {
+        return !isMissingBarcode(record.barcodeValue) &&
+            record.barcodeValue.trim() == barcode;
+      }
       final matchesCategory =
           _categoryKey == null || record.categoryKey == _categoryKey;
       if (!matchesCategory || query.isEmpty) {
@@ -135,9 +145,29 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
     _searchController.clear();
     setState(() {
       _query = '';
+      _scannedBarcode = null;
       _categoryKey = null;
       _sort = _RecordSort.sku;
       _selectedRecordIds.clear();
+    });
+  }
+
+  Future<void> _beginBarcodeScan() async {
+    final generation = _loadGeneration;
+    final result =
+        await (widget.scanBarcode?.call(context) ??
+            showDialog<String>(
+              context: context,
+              builder: (_) => const _BarcodeScanDialog(),
+            ));
+    if (!mounted || generation != _loadGeneration || result == null) return;
+    final barcode = result.trim();
+    if (barcode.isEmpty) return;
+    _searchController.text = barcode;
+    setState(() {
+      _query = barcode;
+      _scannedBarcode = barcode;
+      _categoryKey = null;
     });
   }
 
@@ -312,6 +342,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
           _records = [];
           _selectedRecordIds.clear();
           _categoryKey = null;
+          _scannedBarcode = null;
         });
         _loadRecords();
       }
@@ -337,11 +368,15 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
             else ...<Widget>[
               _RecordSearchCard(
                 controller: _searchController,
+                focusNode: _searchFocus,
                 selectedCategoryKey: _categoryKey,
                 categories: _categories,
                 selectedSort: _sort,
-                onQueryChanged: (String query) =>
-                    setState(() => _query = query),
+                onQueryChanged: (String query) => setState(() {
+                  _query = query;
+                  _scannedBarcode = null;
+                }),
+                onScan: _beginBarcodeScan,
                 onCategorySelected: (String? categoryKey) {
                   setState(() => _categoryKey = categoryKey);
                 },
@@ -445,6 +480,64 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
 
 enum _RecordSort { sku, name, category, lastUpdated }
 
+class _BarcodeScanDialog extends StatefulWidget {
+  const _BarcodeScanDialog();
+
+  @override
+  State<_BarcodeScanDialog> createState() => _BarcodeScanDialogState();
+}
+
+class _BarcodeScanDialogState extends State<_BarcodeScanDialog> {
+  bool _detected = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Scan product barcode'),
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Point the camera at the product barcode.'),
+            const SizedBox(height: 16),
+            AspectRatio(
+              aspectRatio: 1,
+              child: MobileScanner(
+                onDetect: (capture) {
+                  if (_detected) return;
+                  for (final barcode in capture.barcodes) {
+                    final value = barcode.rawValue;
+                    if (value != null && value.trim().isNotEmpty) {
+                      _detected = true;
+                      Navigator.of(context).pop(value);
+                      return;
+                    }
+                  }
+                },
+                errorBuilder: (context, error) => Center(
+                  child: Text(
+                    error.errorCode == MobileScannerErrorCode.permissionDenied
+                        ? 'Camera permission is required. Allow camera access in your device settings.'
+                        : 'Camera unavailable. Check that this device has a working camera.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+      ],
+    );
+  }
+}
+
 class _RecordCategory {
   const _RecordCategory(this.key, this.label);
 
@@ -469,19 +562,23 @@ class _RecordsLoadingPanel extends StatelessWidget {
 class _RecordSearchCard extends StatelessWidget {
   const _RecordSearchCard({
     required this.controller,
+    required this.focusNode,
     required this.selectedCategoryKey,
     required this.categories,
     required this.selectedSort,
     required this.onQueryChanged,
+    required this.onScan,
     required this.onCategorySelected,
     required this.onSortSelected,
   });
 
   final SearchController controller;
+  final FocusNode focusNode;
   final String? selectedCategoryKey;
   final List<_RecordCategory> categories;
   final _RecordSort selectedSort;
   final ValueChanged<String> onQueryChanged;
+  final VoidCallback onScan;
   final ValueChanged<String?> onCategorySelected;
   final ValueChanged<_RecordSort> onSortSelected;
 
@@ -502,9 +599,18 @@ class _RecordSearchCard extends StatelessWidget {
             const SizedBox(height: 12),
             SearchBar(
               controller: controller,
+              focusNode: focusNode,
               leading: const Icon(Icons.search_rounded),
+              trailing: [
+                IconButton(
+                  tooltip: 'Scan barcode',
+                  onPressed: onScan,
+                  icon: const Icon(Icons.camera_alt_outlined),
+                ),
+              ],
               hintText: 'Search product, SKU, or barcode',
               onChanged: onQueryChanged,
+              textInputAction: TextInputAction.search,
             ),
             const SizedBox(height: 16),
             LayoutBuilder(

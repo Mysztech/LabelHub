@@ -74,6 +74,35 @@ void main() {
 
   tearDown(() => database.close());
 
+  testWidgets('camera scan filters using the exact barcode', (tester) async {
+    var scannedValue = 'ABC-001';
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWith((ref) async => database)],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: RecordsPage(scanBarcode: (_) async => scannedValue),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Scan barcode'));
+    await tester.pumpAndSettle();
+    expect(find.text('Zebra T-Shirt'), findsOneWidget);
+    expect(find.text('Blue Hoodie'), findsNothing);
+
+    scannedValue = 'ABC-00';
+    await tester.tap(find.byTooltip('Scan barcode'));
+    await tester.pumpAndSettle();
+    expect(find.text('No matching products'), findsOneWidget);
+    expect(find.text('Zebra T-Shirt'), findsNothing);
+    expect(find.text('Blue Hoodie'), findsNothing);
+  });
+
   testWidgets('filters and sorts products without a catalogue overview', (
     WidgetTester tester,
   ) async {

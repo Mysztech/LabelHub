@@ -81,23 +81,27 @@ class _AppShell extends StatelessWidget {
   final Widget child;
 
   static const _destinations = <PrimaryNavigationDestination>[
-    PrimaryNavigationDestination(icon: Icons.home_outlined, label: 'Home'),
     PrimaryNavigationDestination(
       icon: Icons.inventory_2_outlined,
       label: 'Products',
     ),
+    PrimaryNavigationDestination(
+      icon: Icons.home_outlined,
+      label: 'Home',
+      prominent: true,
+    ),
     PrimaryNavigationDestination(icon: Icons.print_outlined, label: 'Print'),
   ];
-  static const _locations = <String>['/', '/records', '/printing'];
+  static const _locations = <String>['/records', '/', '/printing'];
 
   @override
   Widget build(BuildContext context) {
     final index = switch (location) {
       '/labels' => 2,
-      '/imports' => 1,
-      '/templates' => 1,
-      _ when location.startsWith('/records/') => 1,
-      _ => _locations.indexOf(location).clamp(0, _locations.length - 1),
+      '/imports' => 0,
+      '/templates' => 0,
+      _ when location.startsWith('/records/') => 0,
+      _ => _locations.contains(location) ? _locations.indexOf(location) : 1,
     };
     return Scaffold(
       body: Column(

@@ -114,7 +114,7 @@ void main() {
           record: DatabaseRecordInsert(
             id: id,
             reference: id,
-            barcodeValue: '',
+            barcodeValue: 'BAR-$id',
             values: {
               'item_name': name,
               'category': name,
@@ -269,7 +269,11 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: scope,
-        child: const MaterialApp(home: Scaffold(body: RecordsPage())),
+        child: MaterialApp(
+          home: Scaffold(
+            body: RecordsPage(scanBarcode: (_) async => 'BAR-north-id'),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -285,7 +289,7 @@ void main() {
     expect(find.text('North product'), findsNothing);
     expect(find.text('South product'), findsOneWidget);
     expect(find.text('All categories'), findsOneWidget);
-    await tester.enterText(find.byType(SearchBar), 'North');
+    await tester.tap(find.byTooltip('Scan barcode'));
     await tester.pumpAndSettle();
     expect(find.text('North product'), findsNothing);
     expect(find.text('South product'), findsNothing);

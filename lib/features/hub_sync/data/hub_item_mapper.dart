@@ -23,7 +23,7 @@ class HubItemMapper {
     }
     if (parent['outlet_pricing_enabled'] == true) {
       throw const HubUnsupportedFeatureException(
-        'Products with outlet-specific pricing are not supported.',
+        'The outlet-specific selling price could not be verified for this variant.',
       );
     }
     final parentName = _text(parent['name'], 'name').trim();
@@ -84,7 +84,7 @@ class HubItemMapper {
     if (item['variants_enabled'] == true &&
         item['outlet_pricing_enabled'] == true) {
       throw const HubUnsupportedFeatureException(
-        'Products with variants and outlet-specific pricing are not supported.',
+        'The outlet-specific selling price could not be verified for these variants.',
       );
     }
     if (item['variants_enabled'] == true) {
@@ -94,7 +94,7 @@ class HubItemMapper {
     }
     if (item['outlet_pricing_enabled'] == true) {
       throw const HubUnsupportedFeatureException(
-        'Products with outlet-specific pricing are not supported.',
+        'The outlet-specific selling price could not be verified for this product.',
       );
     }
     final values = <String, String>{

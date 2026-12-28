@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,6 +47,16 @@ class _HubPreviewItem {
     return variantName == null ? parent : '$parent — $variantName';
   }
 
+  String get sku =>
+      '${variantName == null ? item['sku'] ?? '—' : variant?.sku ?? '—'}';
+  String get barcode =>
+      '${variantName == null ? item['barcode'] ?? '—' : variant?.barcode ?? '—'}';
+  String get price {
+    final value = variantName == null ? item['price'] : variant?.rawPrice;
+    final formatted = TextUtils.formatPrice(value?.toString() ?? '');
+    return formatted.isEmpty ? '—' : formatted;
+  }
+
   Map<String, dynamic> get diagnostic => {
     ...item,
     if (variantName != null) 'variant_name': variantName,
@@ -84,6 +95,70 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
   int _page = 0;
   int _lastPage = 0;
   int _requestId = 0;
+  int _categoryRequestId = 0;
+  List<HubCategory>? _categories;
+  final Set<String> _selectedCategories = {};
+  bool _loadingCategories = false;
+  String? _categoryError;
+
+  Future<void> _selectCategories(HubSession session) async {
+    final categories = _categories;
+    if (categories == null) return;
+    final requestId = _categoryRequestId;
+    final selection = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => _CategorySelectionDialog(
+        categories: categories,
+        initialSelection: _selectedCategories,
+      ),
+    );
+    if (!mounted || selection == null || requestId != _categoryRequestId) {
+      return;
+    }
+    final current = ref.read(hubSignInProvider).asData?.value;
+    if (current?.company.id != session.company.id ||
+        current?.selectedOutletId != session.selectedOutletId ||
+        setEquals(selection, _selectedCategories)) {
+      return;
+    }
+    _clearPreview();
+    setState(() {
+      _selectedCategories
+        ..clear()
+        ..addAll(selection);
+    });
+  }
+
+  Future<void> _loadCategories(HubSession session) async {
+    final token = ref.read(hubSignInProvider.notifier).token;
+    final requestId = ++_categoryRequestId;
+    setState(() {
+      _categories = null;
+      _selectedCategories.clear();
+      _categoryError = null;
+      _loadingCategories = token != null && !session.offline;
+    });
+    if (token == null || session.offline) return;
+    try {
+      final categories = await ref
+          .read(hubCategoriesClientProvider)
+          .fetchAll(token, session.company.id);
+      if (!mounted || requestId != _categoryRequestId) return;
+      setState(() => _categories = categories);
+    } on HubException catch (error) {
+      if (!mounted || requestId != _categoryRequestId) return;
+      setState(() => _categoryError = error.message);
+    } catch (_) {
+      if (!mounted || requestId != _categoryRequestId) return;
+      setState(
+        () => _categoryError = 'Could not retrieve categories from Hub.',
+      );
+    } finally {
+      if (mounted && requestId == _categoryRequestId) {
+        setState(() => _loadingCategories = false);
+      }
+    }
+  }
 
   _HubValidationIssue? _validationError(
     Map<String, dynamic> item,
@@ -100,8 +175,8 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
       if (item['outlet_pricing_enabled'] == true) {
         return _HubValidationIssue(
           item['variants_enabled'] == true
-              ? 'Products with variants and outlet-specific pricing are not supported.'
-              : 'Products with outlet-specific pricing are not supported.',
+              ? 'The outlet-specific selling price could not be verified for these variants.'
+              : 'The outlet-specific selling price could not be verified for this product.',
           unsupported: true,
         );
       }
@@ -265,7 +340,15 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
   Future<void> _fetch(HubSession session) async {
     final outletId = session.selectedOutletId;
     final token = ref.read(hubSignInProvider.notifier).token;
-    if (outletId == null || token == null || _fetching) return;
+    final categories = _categories;
+    if (outletId == null ||
+        token == null ||
+        _fetching ||
+        categories == null ||
+        _selectedCategories.isEmpty) {
+      return;
+    }
+    final selectedCategories = Set<String>.of(_selectedCategories);
     final requestId = ++_requestId;
     setState(() {
       _items = null;
@@ -277,7 +360,7 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
       _fetchedCount = 0;
     });
     try {
-      final items = await ref
+      final fetchedItems = await ref
           .read(hubItemsClientProvider)
           .fetchAll(
             token,
@@ -291,10 +374,9 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
             },
           );
       if (!mounted || requestId != _requestId) return;
-      final categories = await ref
-          .read(hubCategoriesClientProvider)
-          .fetchAll(token, session.company.id);
-      if (!mounted || requestId != _requestId) return;
+      final items = fetchedItems
+          .where((item) => selectedCategories.contains(item['category_id']))
+          .toList();
       final database = await ref.read(appDatabaseProvider.future);
       if (!mounted || requestId != _requestId) return;
       await database.upsertHubCategories(
@@ -446,6 +528,11 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
 
   Future<void> _signOut() async {
     _clearPreview();
+    _categoryRequestId++;
+    _categories = null;
+    _selectedCategories.clear();
+    _loadingCategories = false;
+    _categoryError = null;
     try {
       await ref.read(hubSignInProvider.notifier).signOut();
     } on Exception {
@@ -557,8 +644,50 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
                       : (id) {
                           _clearPreview();
                           ref.read(hubSignInProvider.notifier).selectOutlet(id);
+                          final selected = ref
+                              .read(hubSignInProvider)
+                              .asData
+                              ?.value;
+                          if (selected != null &&
+                              selected.selectedOutletId == id) {
+                            _loadCategories(selected);
+                          }
                         },
                 ),
+              if (session.selectedOutletId != null && !session.offline) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Select categories',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                if (_loadingCategories)
+                  const LinearProgressIndicator()
+                else if (_categoryError != null) ...[
+                  Text(
+                    _categoryError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => _loadCategories(session),
+                    child: const Text('Retry categories'),
+                  ),
+                ] else if (_categories?.isEmpty == true)
+                  const Text('No categories available.')
+                else if (_categories != null) ...[
+                  const Text('Select at least one category before fetching.'),
+                  OutlinedButton.icon(
+                    onPressed: _fetching || _saving
+                        ? null
+                        : () => _selectCategories(session),
+                    icon: const Icon(Icons.checklist),
+                    label: Text(
+                      '${_selectedCategories.length} categories selected',
+                    ),
+                  ),
+                ],
+              ],
               TextButton(
                 onPressed: _saving ? null : _signOut,
                 child: const Text('Sign out'),
@@ -580,6 +709,8 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
               onPressed:
                   session?.selectedOutletId == null ||
                       session?.offline == true ||
+                      _selectedCategories.isEmpty ||
+                      _loadingCategories ||
                       _fetching ||
                       _saving
                   ? null
@@ -645,7 +776,7 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
                   contentPadding: EdgeInsets.zero,
                   title: Text(preview.name),
                   subtitle: Text(
-                    'SKU: ${preview.variantName == null ? (preview.item['sku'] ?? '—') : (preview.variant?.sku ?? '—')}  •  Barcode: ${preview.variantName == null ? (preview.item['barcode'] ?? '—') : (preview.variant?.barcode ?? '—')}  •  Price: ${TextUtils.formatPrice((preview.variantName == null ? preview.item['price'] : preview.variant?.rawPrice)?.toString() ?? '')}  •  Unit: ${preview.item['unit'] ?? '—'}${preview.error == null ? '' : '\nSkipped: ${preview.error!.message}'}',
+                    'SKU: ${preview.sku}  •  Barcode: ${preview.barcode}  •  Price: ${preview.price}  •  Unit: ${preview.item['unit'] ?? '—'}${preview.error == null ? '' : '\nSkipped: ${preview.error!.message}'}',
                   ),
                 ),
             ],
@@ -663,4 +794,115 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
           RegExp(r'^[a-zA-Z0-9]{5}(?:-[a-zA-Z0-9]{5}){3}$').hasMatch(value)
       ? null
       : 'Enter a complete 20-character license key.';
+}
+
+class _CategorySelectionDialog extends StatefulWidget {
+  const _CategorySelectionDialog({
+    required this.categories,
+    required this.initialSelection,
+  });
+
+  final List<HubCategory> categories;
+  final Set<String> initialSelection;
+
+  @override
+  State<_CategorySelectionDialog> createState() =>
+      _CategorySelectionDialogState();
+}
+
+class _CategorySelectionDialogState extends State<_CategorySelectionDialog> {
+  late final Set<String> _selection = Set.of(widget.initialSelection);
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = widget.categories
+        .where((category) => category.name.toLowerCase().contains(_query))
+        .toList();
+    final media = MediaQuery.of(context);
+    final listHeight = (media.size.height - media.viewInsets.bottom - 320)
+        .clamp(80.0, 320.0);
+    return Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Select categories',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              Text('${_selection.length} categories selected'),
+              const SizedBox(height: 8),
+              TextField(
+                decoration: const InputDecoration(
+                  labelText: 'Search categories',
+                  prefixIcon: Icon(Icons.search),
+                ),
+                onChanged: (value) =>
+                    setState(() => _query = value.trim().toLowerCase()),
+              ),
+              Wrap(
+                children: [
+                  TextButton(
+                    onPressed: () => setState(
+                      () => _selection.addAll(
+                        widget.categories.map((category) => category.id),
+                      ),
+                    ),
+                    child: const Text('Select all'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(_selection.clear),
+                    child: const Text('Clear selection'),
+                  ),
+                ],
+              ),
+              SizedBox(
+                height: listHeight,
+                child: visible.isEmpty
+                    ? const Center(child: Text('No matching categories.'))
+                    : ListView.builder(
+                        itemCount: visible.length,
+                        itemBuilder: (context, index) {
+                          final category = visible[index];
+                          return CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(category.name),
+                            value: _selection.contains(category.id),
+                            onChanged: (checked) => setState(() {
+                              if (checked == true) {
+                                _selection.add(category.id);
+                              } else {
+                                _selection.remove(category.id);
+                              }
+                            }),
+                          );
+                        },
+                      ),
+              ),
+              Wrap(
+                alignment: WrapAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, _selection),
+                    child: const Text('Apply'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

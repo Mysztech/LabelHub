@@ -89,7 +89,7 @@ void main() {
         ],
         variants: [small],
       );
-      expect(blocked.single, contains('outlet-specific pricing'));
+      expect(blocked.single, contains('outlet-specific selling price'));
     },
   );
   test('does not accept missing or mismatched outlet evidence', () {
@@ -205,6 +205,54 @@ void main() {
       expect(find('north', 'missing'), isNull);
       prices.add(Map.of(prices.first));
       expect(() => find('north', 'v'), throwsFormatException);
+    },
+  );
+  test(
+    'outlet price matching fails closed for missing, invalid and ambiguous rows',
+    () {
+      const relationships = HubOutletRelationships();
+      final rows = <Map<String, dynamic>>[
+        {
+          'item_id': 'item',
+          'outlet_id': 'other',
+          'variant_key': '',
+          'selling_price': '3.00',
+          'deleted_at': null,
+        },
+        {
+          'item_id': 'other-item',
+          'outlet_id': 'outlet',
+          'variant_key': '',
+          'selling_price': '4.00',
+          'deleted_at': null,
+        },
+        {
+          'item_id': 'item',
+          'outlet_id': 'outlet',
+          'variant_key': '',
+          'selling_price': '5.00',
+          'deleted_at': '2026-01-01',
+        },
+      ];
+      String? price() => relationships.explicitOutletPrice(
+        itemId: 'item',
+        outletId: 'outlet',
+        variantKey: '',
+        prices: rows,
+      );
+      expect(price(), isNull);
+      rows.add({
+        'item_id': 'item',
+        'outlet_id': 'outlet',
+        'variant_key': '',
+        'selling_price': null,
+        'deleted_at': null,
+      });
+      expect(price, throwsFormatException);
+      rows.last['selling_price'] = '5.0000';
+      expect(price(), '5.0000');
+      rows.add(Map.of(rows.last));
+      expect(price, throwsFormatException);
     },
   );
   Map<String, dynamic> item(String id, String barcode, {String? inventoryId}) =>

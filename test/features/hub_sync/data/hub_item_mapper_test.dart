@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:labelhub/core/printing/label_printer.dart';
+import 'package:labelhub/core/printing/tspl_label_command_encoder.dart';
 import 'package:labelhub/features/hub_sync/data/hub_item_mapper.dart';
 import 'package:labelhub/features/hub_sync/data/hub_variant.dart';
 import 'package:labelhub/features/templates/data/builtin_templates.dart';
@@ -115,6 +117,34 @@ void main() {
         productTemplate,
       );
       expect(missing.row.values['price'], '');
+      String encoded(HubMappedItem value) => String.fromCharCodes(
+        const TsplLabelCommandEncoder().encode(
+          PrintRequest(
+            recordIds: [value.externalId],
+            labelWidthMm: 40,
+            labelHeightMm: 30,
+            isProductTextOnly: true,
+            labels: [
+              PrintLabelData(
+                primaryText: value.row.values['item_name']!,
+                secondaryText: value.row.values['price']!,
+                barcodeValue: value.row.values['barcode']!,
+                copies: 1,
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(encoded(variant), contains('15.00'));
+      expect(encoded(missing), isNot(contains('0.00')));
+      final iceCream = mapper.mapVariant(
+        {'id': 'ice', 'name': 'ICE CREAM', 'variants_enabled': true},
+        const HubVariant(id: 'small', name: 'Kecik', rawPrice: 15),
+        productTemplate,
+      );
+      final commands = encoded(iceCream);
+      expect(commands, contains('15.00'));
+      expect(commands, isNot(contains('BARCODE')));
       expect(
         () => mapper.mapVariant(
           parent..['outlet_pricing_enabled'] = true,
@@ -146,13 +176,13 @@ void main() {
     );
     expectUnsupported(
       item()..['outlet_pricing_enabled'] = true,
-      'Products with outlet-specific pricing are not supported.',
+      'The outlet-specific selling price could not be verified for this product.',
     );
     expectUnsupported(
       item()
         ..['variants_enabled'] = true
         ..['outlet_pricing_enabled'] = true,
-      'Products with variants and outlet-specific pricing are not supported.',
+      'The outlet-specific selling price could not be verified for these variants.',
     );
     expect(
       () => mapper.map(
