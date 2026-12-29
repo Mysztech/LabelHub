@@ -10,6 +10,8 @@ class CatalogueRecord {
     required this.values,
     required this.createdAt,
     required this.updatedAt,
+    this.hubOutletId,
+    this.hubOutletName,
   });
 
   final String id;
@@ -19,6 +21,8 @@ class CatalogueRecord {
   final Map<String, String> values;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? hubOutletId;
+  final String? hubOutletName;
 
   String get name => values['item_name']?.trim().isNotEmpty == true
       ? values['item_name']!
@@ -65,6 +69,8 @@ class CatalogueRecord {
       values: values ?? this.values,
       createdAt: createdAt,
       updatedAt: updatedAt,
+      hubOutletId: hubOutletId,
+      hubOutletName: hubOutletName,
     );
   }
 }

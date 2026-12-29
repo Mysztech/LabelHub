@@ -10,16 +10,19 @@ class RecordRepository {
     String? companyId,
     String? outletId,
     bool Function()? scopeIsValid,
+    Map<String, String> additionalOutlets = const {},
   }) : _environment = environment,
        _companyId = companyId,
        _outletId = outletId,
-       _scopeIsValid = scopeIsValid;
+       _scopeIsValid = scopeIsValid,
+       _additionalOutlets = Map.unmodifiable(additionalOutlets);
 
   final AppDatabase _database;
   final String? _environment;
   final String? _companyId;
   final String? _outletId;
   final bool Function()? _scopeIsValid;
+  final Map<String, String> _additionalOutlets;
 
   bool get _active {
     try {
@@ -39,6 +42,9 @@ class RecordRepository {
       environment: environment,
       companyId: companyId,
       outletId: outletId,
+      additionalOutletIds: _active
+          ? _additionalOutlets.keys.toList()
+          : const [],
     );
     if (initiallyActive && !_active) {
       records = await _database.recordsForHubScope();
@@ -53,6 +59,9 @@ class RecordRepository {
       environment: environment,
       companyId: companyId,
       outletId: outletId,
+      additionalOutletIds: _active
+          ? _additionalOutlets.keys.toList()
+          : const [],
     );
     if (initiallyActive && !_active) {
       record = await _database.recordByIdForHubScope(id);
@@ -71,7 +80,7 @@ class RecordRepository {
       recordId: record.id,
       environment: environment,
       companyId: companyId,
-      outletId: outletId,
+      outletId: record.hubOutletId ?? outletId,
     );
     if (initiallyActive && !_active) {
       return _database.barcodeExistsForAnotherRecord(
@@ -117,6 +126,8 @@ class RecordRepository {
       values: record.values,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
+      hubOutletId: record.hubOutletId,
+      hubOutletName: _additionalOutlets[record.hubOutletId],
     );
   }
 }

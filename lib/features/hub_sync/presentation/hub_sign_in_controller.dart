@@ -54,16 +54,24 @@ class HubSignInController extends AsyncNotifier<HubSession?> {
           .read(hubLocalSessionStoreProvider)
           .read(environment: HubApi.base.toString());
       if (stored == null || generation != _generation) return null;
+      _token = stored.token;
       final session = HubSession(
         company: HubCompany(id: stored.companyId, name: stored.companyName),
         user: stored.user,
-        outlets: [
-          HubOutlet(stored.outletId, stored.outletName, stored.companyId),
-        ],
-        selectedOutletId: stored.outletId,
+        outlets: stored.outlets.isNotEmpty
+            ? stored.outlets
+            : [
+                if (stored.outletId.isNotEmpty)
+                  HubOutlet(
+                    stored.outletId,
+                    stored.outletName,
+                    stored.companyId,
+                  ),
+              ],
+        selectedOutletId: stored.outletId.isEmpty ? null : stored.outletId,
         verifiedAt: stored.verifiedAt,
         expiresAt: stored.expiresAt,
-        offline: true,
+        offline: stored.token == null,
       );
       _scheduleExpiry(session.expiresAt);
       return session;
@@ -119,17 +127,18 @@ class HubSignInController extends AsyncNotifier<HubSession?> {
       }
       _token = login.token;
       _scheduleExpiry(expiresAt);
-      state = AsyncData(
-        HubSession(
-          company: company,
-          user: user['name'] as String,
-          outlets: List.unmodifiable(
-            outlets.where((outlet) => outlet.companyId == company.id),
-          ),
-          verifiedAt: verifiedAt,
-          expiresAt: expiresAt,
+      final session = HubSession(
+        company: company,
+        user: user['name'] as String,
+        outlets: List.unmodifiable(
+          outlets.where((outlet) => outlet.companyId == company.id),
         ),
+        verifiedAt: verifiedAt,
+        expiresAt: expiresAt,
       );
+      await _enqueue(() => store.save(_storedSession(session)));
+      if (generation != _generation) return;
+      state = AsyncData(session);
     } on HubException catch (error) {
       if (generation == _generation) {
         state = AsyncError(error, StackTrace.current);
@@ -182,18 +191,26 @@ class HubSignInController extends AsyncNotifier<HubSession?> {
         )
         .firstOrNull;
     if (outlet == null) return;
-    final stored = HubLocalSession(
+    final store = ref.read(hubLocalSessionStoreProvider);
+    await _enqueue(() => store.save(_storedSession(session)));
+  }
+
+  HubLocalSession _storedSession(HubSession session) {
+    final outlet = session.outlets
+        .where((o) => o.id == session.selectedOutletId)
+        .firstOrNull;
+    return HubLocalSession(
       environment: HubApi.base.toString(),
-      companyId: companyId,
+      companyId: session.company.id,
       companyName: session.company.name,
-      outletId: outletId,
-      outletName: outlet.name,
+      outletId: outlet?.id ?? '',
+      outletName: outlet?.name ?? '',
       user: session.user,
+      token: _token,
+      outlets: session.outlets,
       verifiedAt: session.verifiedAt,
       expiresAt: session.expiresAt,
     );
-    final store = ref.read(hubLocalSessionStoreProvider);
-    await _enqueue(() => store.save(stored));
   }
 
   Future<void> signOut() async {

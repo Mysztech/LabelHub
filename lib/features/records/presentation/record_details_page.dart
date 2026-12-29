@@ -62,7 +62,7 @@ class _RecordDetailsPageState extends ConsumerState<RecordDetailsPage> {
   }
 
   Future<RecordRepository> _repository() async {
-    return ref.read(catalogueRepositoryProvider.future);
+    return ref.read(productsRepositoryProvider.future);
   }
 
   Future<void> _loadRecord() async {

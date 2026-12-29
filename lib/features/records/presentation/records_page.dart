@@ -65,7 +65,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
     });
     try {
       final records = await (await ref.read(
-        catalogueRepositoryProvider.future,
+        productsRepositoryProvider.future,
       )).list();
       if (!mounted || generation != _loadGeneration) {
         return;
@@ -232,7 +232,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
           .where((r) => idsToDelete.contains(r.id))
           .toList();
       await (await ref.read(
-        catalogueRepositoryProvider.future,
+        productsRepositoryProvider.future,
       )).deleteMany(recordsToDelete);
 
       _selectedRecordIds.clear();
@@ -268,7 +268,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> {
     try {
       final database = await ref.read(appDatabaseProvider.future);
       final settings = await LabelPrintSettingsRepository(database).load();
-      final repository = await ref.read(catalogueRepositoryProvider.future);
+      final repository = await ref.read(productsRepositoryProvider.future);
       final permitted = (await repository.list())
           .map((record) => record.id)
           .toSet();
@@ -861,6 +861,8 @@ class _RecordDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final metadata = <Widget>[
+      if (record.hubOutletName case final outlet?)
+        _RecordMetadata(label: 'Outlet', value: outlet),
       if (_fieldValue('category') case final category?)
         _RecordMetadata(label: 'Category', value: category),
       if (_fieldValue('price') case final price?)

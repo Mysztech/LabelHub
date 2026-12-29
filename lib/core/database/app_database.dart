@@ -507,23 +507,25 @@ class AppDatabase {
     return rows.map(DatabaseRecord.fromRow).toList();
   }
 
-  /// Local imports remain visible; Hub rows require an exact authorized scope.
+  /// Local records and Hub records in the explicitly authorized outlets.
   Future<List<DatabaseRecord>> recordsForHubScope({
     String? environment,
     String? companyId,
     String? outletId,
+    List<String> additionalOutletIds = const [],
   }) async {
     final rows = await _executor.runSelect(
-      '''
+      """
       SELECT r.id, r.template_id, r.record_reference, r.barcode_value,
-        r.values_json, r.created_at, r.updated_at
+        r.values_json, r.created_at, r.updated_at, h.outlet_id AS hub_outlet_id
       FROM records r
       LEFT JOIN hub_scoped_catalogue_links h ON h.record_id = r.id
       WHERE h.record_id IS NULL OR
-        (h.environment = ? AND h.company_id = ? AND h.outlet_id = ?)
+        (h.environment = ? AND h.company_id = ? AND
+          (h.outlet_id = ? OR h.outlet_id IN (SELECT value FROM json_each(?))))
       ORDER BY r.updated_at DESC, r.record_reference COLLATE NOCASE ASC
-    ''',
-      [environment, companyId, outletId],
+    """,
+      [environment, companyId, outletId, jsonEncode(additionalOutletIds)],
     );
     return rows.map(DatabaseRecord.fromRow).toList();
   }
@@ -533,17 +535,19 @@ class AppDatabase {
     String? environment,
     String? companyId,
     String? outletId,
+    List<String> additionalOutletIds = const [],
   }) async {
     final rows = await _executor.runSelect(
-      '''
+      """
       SELECT r.id, r.template_id, r.record_reference, r.barcode_value,
-        r.values_json, r.created_at, r.updated_at
+        r.values_json, r.created_at, r.updated_at, h.outlet_id AS hub_outlet_id
       FROM records r
       LEFT JOIN hub_scoped_catalogue_links h ON h.record_id = r.id
       WHERE r.id = ? AND (h.record_id IS NULL OR
-        (h.environment = ? AND h.company_id = ? AND h.outlet_id = ?))
-    ''',
-      [id, environment, companyId, outletId],
+        (h.environment = ? AND h.company_id = ? AND
+          (h.outlet_id = ? OR h.outlet_id IN (SELECT value FROM json_each(?)))))
+    """,
+      [id, environment, companyId, outletId, jsonEncode(additionalOutletIds)],
     );
     return rows.isEmpty ? null : DatabaseRecord.fromRow(rows.single);
   }
@@ -849,6 +853,7 @@ class DatabaseRecord {
     required this.values,
     required this.createdAt,
     required this.updatedAt,
+    this.hubOutletId,
   });
 
   factory DatabaseRecord.fromRow(Map<String, Object?> row) {
@@ -864,6 +869,7 @@ class DatabaseRecord {
       ),
       createdAt: DateTime.parse(row['created_at'] as String),
       updatedAt: DateTime.parse(row['updated_at'] as String),
+      hubOutletId: row['hub_outlet_id'] as String?,
     );
   }
 
@@ -874,6 +880,7 @@ class DatabaseRecord {
   final Map<String, String> values;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? hubOutletId;
 }
 
 /// A locally stored attempt to create and hand off a label print job.

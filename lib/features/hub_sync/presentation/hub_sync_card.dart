@@ -14,6 +14,8 @@ import '../data/hub_catalogue_repository.dart';
 import '../data/hub_categories_client.dart';
 import '../data/hub_item_mapper.dart';
 import '../data/hub_items_client.dart';
+import '../data/hub_outlet_prices_client.dart';
+import '../data/hub_outlet_price_resolver.dart';
 import '../data/hub_skipped_report.dart';
 import '../data/hub_variant.dart';
 import '../../templates/domain/entities/import_template.dart';
@@ -26,6 +28,10 @@ final hubItemsClientProvider = Provider<HubItemsClient>(
 );
 final hubCategoriesClientProvider = Provider<HubCategoriesClient>(
   (ref) => HubCategoriesClient(),
+);
+
+final hubOutletPricesClientProvider = Provider<HubOutletPricesClient>(
+  (ref) => HubOutletPricesClient(),
 );
 
 class _HubPreviewItem {
@@ -100,6 +106,20 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
   final Set<String> _selectedCategories = {};
   bool _loadingCategories = false;
   String? _categoryError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _loadingCategories || _categories != null) return;
+      final session = ref.read(hubSignInProvider).asData?.value;
+      if (session != null &&
+          !session.offline &&
+          session.selectedOutletId != null) {
+        _loadCategories(session);
+      }
+    });
+  }
 
   Future<void> _selectCategories(HubSession session) async {
     final categories = _categories;
@@ -377,6 +397,21 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
       final items = fetchedItems
           .where((item) => selectedCategories.contains(item['category_id']))
           .toList();
+      List<Map<String, dynamic>>? prices;
+      if (items.any(
+        (item) =>
+            item['outlet_pricing_enabled'] == true &&
+            item['variants_enabled'] != true,
+      )) {
+        try {
+          prices = await ref
+              .read(hubOutletPricesClientProvider)
+              .fetchAll(token);
+        } on Exception {
+          // Unavailable or incomplete price lists leave outlet-priced items skipped.
+        }
+        if (!mounted || requestId != _requestId) return;
+      }
       final database = await ref.read(appDatabaseProvider.future);
       if (!mounted || requestId != _requestId) return;
       await database.upsertHubCategories(
@@ -423,12 +458,41 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
       final template = await ref.read(activeProductTemplateProvider.future);
       if (!mounted || requestId != _requestId) return;
       final preview = items.expand((item) {
-        final enriched = {
+        final enriched = <String, dynamic>{
           ...item,
           'category': categoryNames[item['category_id']],
           'hub_company_id': session.company.id,
           'hub_environment': HubApi.base.toString(),
         };
+        if (item['outlet_pricing_enabled'] == true &&
+            item['variants_enabled'] == false) {
+          if (prices == null) {
+            return [
+              _HubPreviewItem(
+                enriched,
+                const _HubValidationIssue(
+                  'Outlet price scan failed or was incomplete.',
+                  unsupported: true,
+                ),
+              ),
+            ];
+          }
+          try {
+            final resolved = const HubOutletPriceResolver().resolve(
+              enriched,
+              outletId,
+              prices,
+            );
+            return _expandPreview(resolved, session, template);
+          } on FormatException catch (error) {
+            return [
+              _HubPreviewItem(
+                enriched,
+                _HubValidationIssue(error.message, unsupported: true),
+              ),
+            ];
+          }
+        }
         return _expandPreview(enriched, session, template);
       }).toList();
       setState(() {
@@ -547,9 +611,18 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
   @override
   Widget build(BuildContext context) {
     ref.listen(hubSignInProvider, (previous, next) {
-      if (previous?.asData?.value != next.asData?.value &&
+      final previousSession = previous?.asData?.value;
+      final nextSession = next.asData?.value;
+      if (previousSession != nextSession &&
           (_items != null || _fetching || _saving)) {
         _clearPreview();
+      }
+      if (nextSession != null &&
+          !nextSession.offline &&
+          nextSession.selectedOutletId != null &&
+          (previousSession?.selectedOutletId != nextSession.selectedOutletId ||
+              previousSession?.offline != nextSession.offline)) {
+        _loadCategories(nextSession);
       }
     });
     final auth = ref.watch(hubSignInProvider);
@@ -644,14 +717,6 @@ class _HubSyncCardState extends ConsumerState<HubSyncCard> {
                       : (id) {
                           _clearPreview();
                           ref.read(hubSignInProvider.notifier).selectOutlet(id);
-                          final selected = ref
-                              .read(hubSignInProvider)
-                              .asData
-                              ?.value;
-                          if (selected != null &&
-                              selected.selectedOutletId == id) {
-                            _loadCategories(selected);
-                          }
                         },
                 ),
               if (session.selectedOutletId != null && !session.offline) ...[

@@ -2,8 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Stores only an authorized offline scope; Hub passwords and tokens are not
-/// persisted. Expiry must come from the verified login response when provided.
+import 'hub_auth_client.dart';
+
+/// Stores the authorized session in secure storage. Passwords are never stored.
 class HubLocalSessionStore {
   HubLocalSessionStore({FlutterSecureStorage? storage})
     : _storage = storage ?? const FlutterSecureStorage();
@@ -53,6 +54,8 @@ class HubLocalSession {
     this.companyName = '',
     this.outletName = '',
     this.user = '',
+    this.token,
+    this.outlets = const [],
     required this.verifiedAt,
     required this.expiresAt,
   });
@@ -62,6 +65,8 @@ class HubLocalSession {
   final String companyName;
   final String outletName;
   final String user;
+  final String? token;
+  final List<HubOutlet> outlets;
   final DateTime verifiedAt;
   final DateTime expiresAt;
 
@@ -76,7 +81,6 @@ class HubLocalSession {
         companyId is! String ||
         companyId.trim().isEmpty ||
         outletId is! String ||
-        outletId.trim().isEmpty ||
         verifiedAt == null ||
         expiresAt == null ||
         !expiresAt.isAfter(verifiedAt)) {
@@ -93,18 +97,37 @@ class HubLocalSession {
           ? json['outlet_name'] as String
           : '',
       user: json['user'] is String ? json['user'] as String : '',
+      token: json['token'] is String && (json['token'] as String).isNotEmpty
+          ? json['token'] as String
+          : null,
+      outlets: (json['outlets'] is List ? json['outlets'] as List : const [])
+          .whereType<Map>()
+          .where(
+            (o) =>
+                o['id'] is String &&
+                o['name'] is String &&
+                o['company_id'] == companyId,
+          )
+          .map(
+            (o) => HubOutlet(o['id'] as String, o['name'] as String, companyId),
+          )
+          .toList(),
       verifiedAt: verifiedAt,
       expiresAt: expiresAt,
     );
   }
 
-  Map<String, String> toJson() => {
+  Map<String, Object?> toJson() => {
     'environment': environment,
     'company_id': companyId,
     'outlet_id': outletId,
     'company_name': companyName,
     'outlet_name': outletName,
     'user': user,
+    'token': token,
+    'outlets': outlets
+        .map((o) => {'id': o.id, 'name': o.name, 'company_id': o.companyId})
+        .toList(),
     'verified_at': verifiedAt.toUtc().toIso8601String(),
     'expires_at': expiresAt.toUtc().toIso8601String(),
   };

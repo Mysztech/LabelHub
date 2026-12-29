@@ -11,6 +11,7 @@ import 'package:labelhub/core/database/database_provider.dart';
 import 'package:labelhub/features/hub_sync/data/hub_auth_client.dart';
 import 'package:labelhub/features/hub_sync/data/hub_categories_client.dart';
 import 'package:labelhub/features/hub_sync/data/hub_items_client.dart';
+import 'package:labelhub/features/hub_sync/data/hub_outlet_prices_client.dart';
 import 'package:labelhub/features/hub_sync/presentation/hub_sign_in_controller.dart';
 import 'package:labelhub/features/hub_sync/presentation/hub_sync_card.dart';
 import 'package:labelhub/features/records/data/record_repository.dart';
@@ -18,9 +19,14 @@ import 'package:labelhub/features/templates/data/builtin_templates.dart';
 import 'package:labelhub/features/templates/presentation/active_product_template_provider.dart';
 
 class FakeTransport implements HubTransport {
-  FakeTransport({this.otherCompany = false, this.items});
+  FakeTransport({
+    this.otherCompany = false,
+    this.items,
+    this.prices = const [],
+  });
   final bool otherCompany;
   final List<Map<String, dynamic>>? items;
+  final List<Map<String, dynamic>> prices;
   final licenseKeys = <String>[];
   final outletHeaders = <String?>[];
   @override
@@ -55,6 +61,21 @@ class FakeTransport implements HubTransport {
       return const HubResponse(
         200,
         '{"is_success":true,"data":[{"id":"cat-1","name":" Drinks ","company_id":"COMPANY_ID"},{"id":"cat-2","name":"Food","company_id":"COMPANY_ID"}],"paginator":{"total":2,"lastPage":1}}',
+      );
+    }
+    if (uri.path.endsWith('item-outlet-prices/list')) {
+      return HubResponse(
+        200,
+        jsonEncode({
+          'is_success': true,
+          'data': prices,
+          'paginator': {
+            'total': prices.length,
+            'count': prices.length,
+            'lastPage': 1,
+            'perPage': 10,
+          },
+        }),
       );
     }
     if (uri.path.endsWith('items/list')) {
@@ -110,6 +131,37 @@ void main() {
       );
     },
   );
+
+  test('restores a signed-in session and its outlets after restart', () async {
+    final first = ProviderContainer(
+      overrides: [
+        hubAuthClientProvider.overrideWithValue(
+          HubAuthClient(transport: FakeTransport()),
+        ),
+      ],
+    );
+    await first.read(hubSignInProvider.future);
+    await first
+        .read(hubSignInProvider.notifier)
+        .signIn('test@example.com', 'password', 'license');
+    first.dispose();
+
+    final restored = ProviderContainer();
+    addTearDown(restored.dispose);
+    final session = (await restored.read(hubSignInProvider.future))!;
+    expect(session.offline, isFalse);
+    expect(restored.read(hubSignInProvider.notifier).token, 'test');
+    expect(session.outlets.map((outlet) => outlet.id), ['1', '2']);
+    restored.read(hubSignInProvider.notifier).selectOutlet('2');
+    expect(
+      restored.read(hubSignInProvider).requireValue!.selectedOutletId,
+      '2',
+    );
+    await restored.read(hubSignInProvider.notifier).signOut();
+    final signedOut = ProviderContainer();
+    addTearDown(signedOut.dispose);
+    expect(await signedOut.read(hubSignInProvider.future), isNull);
+  });
 
   testWidgets('requires an outlet before fetching', (tester) async {
     await tester.pumpWidget(
@@ -215,6 +267,9 @@ void main() {
           ),
           hubItemsClientProvider.overrideWithValue(
             HubItemsClient(transport: transport),
+          ),
+          hubOutletPricesClientProvider.overrideWithValue(
+            HubOutletPricesClient(transport: transport),
           ),
           hubCategoriesClientProvider.overrideWithValue(
             HubCategoriesClient(transport: transport),
@@ -417,6 +472,123 @@ void main() {
     expect((await repository.list()).length, 4);
     expect(find.text('password'), findsNothing);
     expect(find.text('license'), findsNothing);
+  });
+
+  testWidgets('fetch and save outlet prices across outlet switches', (
+    tester,
+  ) async {
+    final database = await AppDatabase.openForTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final transport = FakeTransport(
+      items: [
+        {
+          'id': 'pattya',
+          'name': 'NG Pattya',
+          'sku': 'pattya',
+          'barcode': '12345',
+          'variants_enabled': false,
+          'outlet_pricing_enabled': true,
+        },
+      ],
+      prices: [
+        {
+          'id': 'p1',
+          'item_id': 'pattya',
+          'outlet_id': '1',
+          'variant_key': '',
+          'selling_price': '15.0000',
+          'deleted_at': null,
+        },
+        {
+          'id': 'p2',
+          'item_id': 'pattya',
+          'outlet_id': '2',
+          'variant_key': '',
+          'selling_price': '50.0000',
+          'deleted_at': null,
+        },
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        hubAuthClientProvider.overrideWithValue(
+          HubAuthClient(transport: transport),
+        ),
+        hubItemsClientProvider.overrideWithValue(
+          HubItemsClient(transport: transport),
+        ),
+        hubCategoriesClientProvider.overrideWithValue(
+          HubCategoriesClient(transport: transport),
+        ),
+        hubOutletPricesClientProvider.overrideWithValue(
+          HubOutletPricesClient(transport: transport),
+        ),
+        appDatabaseProvider.overrideWith((ref) async => database),
+        activeProductTemplateProvider.overrideWith(
+          (ref) async => productTemplate,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(hubSignInProvider.future);
+    await container
+        .read(hubSignInProvider.notifier)
+        .signIn('user', 'password', 'license');
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: HubSyncCard())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> syncOutlet(String name) async {
+      await tester.ensureVisible(find.text('Select outlet'));
+      await tester.tap(find.text('Select outlet'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('0 categories selected'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Drinks'));
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Fetch Hub items'));
+      await tester.tap(find.text('Fetch Hub items'));
+      await tester.pumpAndSettle();
+      expect(find.text('Skipped by validation: 0'), findsOneWidget);
+      await tester.ensureVisible(find.text('Save validated items'));
+      await tester.tap(find.text('Save validated items'));
+      await tester.pumpAndSettle();
+      expect(find.text('Imported: 1'), findsOneWidget);
+    }
+
+    await syncOutlet('North');
+    // The dropdown displays the selected outlet in place of the hint.
+    await tester.ensureVisible(find.text('North'));
+    await tester.tap(find.text('North'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('South').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('0 categories selected'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Drinks'));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Fetch Hub items'));
+    await tester.tap(find.text('Fetch Hub items'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save validated items'));
+    await tester.tap(find.text('Save validated items'));
+    await tester.pumpAndSettle();
+    final rows = await database.records();
+    expect(rows, hasLength(2));
+    expect(
+      rows.map((r) => r.values['price']),
+      containsAll(['15.0000', '50.0000']),
+    );
+    await container.read(hubSignInProvider.notifier).signOut();
   });
 
   testWidgets('requires a complete license key before sign-in', (tester) async {

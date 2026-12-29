@@ -207,6 +207,75 @@ void main() {
       expect(() => find('north', 'v'), throwsFormatException);
     },
   );
+  test('matches the requested outlet for the same item without fallback', () {
+    const relationships = HubOutletRelationships();
+    final prices = <Map<String, dynamic>>[
+      {
+        'item_id': 'pattya',
+        'outlet_id': 'cafe',
+        'variant_key': '',
+        'selling_price': '15.0000',
+        'deleted_at': null,
+      },
+      {
+        'item_id': 'pattya',
+        'outlet_id': 'mart',
+        'variant_key': '',
+        'selling_price': '50.0000',
+        'deleted_at': null,
+      },
+    ];
+    String? find(String outlet) => relationships.explicitOutletPrice(
+      itemId: 'pattya',
+      outletId: outlet,
+      variantKey: '',
+      prices: prices,
+    );
+    expect(find('cafe'), '15.0000');
+    expect(find('mart'), '50.0000');
+    expect(find('another-outlet'), isNull);
+    prices.add({...prices.first, 'selling_price': '16.0000'});
+    expect(() => find('cafe'), throwsFormatException);
+    expect(find('mart'), '50.0000');
+  });
+
+  test(
+    'repeat sync skips unverified outlet prices without changing existing records',
+    () async {
+      final db = await AppDatabase.openForTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final hub = HubCatalogueRepository(db);
+      final original = <String, dynamic>{
+        'id': 'pattya',
+        'name': 'NG Pattya',
+        'sku': 'pattya',
+        'barcode': '123456',
+        'price': '9.00',
+      };
+      Future<List<String?>> sync(String outlet, Map<String, dynamic> item) =>
+          hub.syncItems(
+            companyId: 'company',
+            outletId: outlet,
+            template: productTemplate,
+            items: [item],
+          );
+      expect(await sync('cafe', original), [null]);
+      for (final outlet in ['cafe', 'mart']) {
+        for (var attempt = 0; attempt < 2; attempt++) {
+          final result = await sync(outlet, {
+            ...original,
+            'price': '15.00',
+            'outlet_pricing_enabled': true,
+          });
+          expect(result.single, contains('outlet-specific selling price'));
+        }
+      }
+      final records = await db.records();
+      expect(records, hasLength(1));
+      expect(records.single.values['price'], '9.00');
+    },
+  );
+
   test(
     'outlet price matching fails closed for missing, invalid and ambiguous rows',
     () {
@@ -361,6 +430,34 @@ void main() {
       );
     },
   );
+
+  test('successive syncs add records and update matching Hub items', () async {
+    final db = await AppDatabase.openForTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final hub = HubCatalogueRepository(db);
+    Future<List<String?>> sync(List<Map<String, dynamic>> items) =>
+        hub.syncItems(
+          companyId: 'a',
+          outletId: 'north',
+          template: productTemplate,
+          items: items,
+        );
+    expect(await sync([item('1', '001'), item('2', '002')]), [null, null]);
+    expect(
+      await sync([item('1', '001')..['name'] = 'Updated', item('3', '003')]),
+      [null, null],
+    );
+    final records = await db.records();
+    expect(records, hasLength(3));
+    expect(
+      records.where((r) => r.values['item_name'] == 'Updated'),
+      hasLength(1),
+    );
+    expect(
+      records.map((r) => r.barcodeValue),
+      containsAll(['001', '002', '003']),
+    );
+  });
 
   test(
     'scopes records and skips invalid or conflicting items without deleting records',

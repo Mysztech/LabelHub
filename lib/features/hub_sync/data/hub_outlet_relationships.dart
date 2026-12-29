@@ -12,15 +12,19 @@ class HubOutletRelationships {
     required String variantKey,
     required List<Map<String, dynamic>> prices,
   }) {
-    final matches = prices
+    final matchingKeys = prices
         .where(
           (row) =>
               row['item_id'] == itemId &&
               row['outlet_id'] == outletId &&
-              row['variant_key'] == variantKey &&
-              row.containsKey('deleted_at') &&
-              row['deleted_at'] == null,
+              row['variant_key'] == variantKey,
         )
+        .toList();
+    if (matchingKeys.any((row) => !row.containsKey('deleted_at'))) {
+      throw const FormatException('Outlet price deletion status is missing.');
+    }
+    final matches = matchingKeys
+        .where((row) => row['deleted_at'] == null)
         .toList();
     if (matches.length > 1) {
       throw const FormatException('Ambiguous outlet price.');

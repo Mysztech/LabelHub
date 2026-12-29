@@ -207,7 +207,7 @@ void main() {
   );
 
   testWidgets(
-    'offline restart restores only last synced authorized outlet on Home and Products',
+    'restart restores last synced authorized outlet on Home and Products',
     (tester) async {
       final first = container();
       await first.read(hubSignInProvider.future);
@@ -219,7 +219,7 @@ void main() {
       final restored = container();
       addTearDown(restored.dispose);
       final session = await restored.read(hubSignInProvider.future);
-      expect(session?.offline, isTrue);
+      expect(session?.offline, isFalse);
       expect(session?.selectedOutletId, 'north');
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -229,7 +229,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('North product'), findsOneWidget);
-      expect(find.text('South product'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('South product'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('South product'), findsOneWidget);
       expect(find.text('Other company'), findsNothing);
       final records = await (await restored.read(
         catalogueRepositoryProvider.future,
@@ -280,22 +285,98 @@ void main() {
     expect(find.text('North product'), findsOneWidget);
     await tester.tap(find.byKey(const Key('record-category-filter')));
     await tester.pumpAndSettle();
-    expect(find.text('South product'), findsNothing);
+    expect(find.text('South product'), findsWidgets);
     expect(find.text('Other company'), findsNothing);
     await tester.tap(find.text('North product').last);
     await tester.pumpAndSettle();
     auth.selectOutlet('south');
     await tester.pumpAndSettle();
-    expect(find.text('North product'), findsNothing);
-    expect(find.text('South product'), findsOneWidget);
+    expect(find.text('North product'), findsOneWidget);
+    final products = await (await scope.read(
+      productsRepositoryProvider.future,
+    )).list();
+    expect(products.map((r) => r.id), containsAll(['north-id', 'south-id']));
     expect(find.text('All categories'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Scan barcode'));
     await tester.tap(find.byTooltip('Scan barcode'));
     await tester.pumpAndSettle();
-    expect(find.text('North product'), findsNothing);
+    expect(find.text('North product'), findsOneWidget);
     expect(find.text('South product'), findsNothing);
     await auth.signOut();
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+    'Products shows prices and outlet names for both authorized outlets',
+    (tester) async {
+      for (final entry in [('north-id', '15.00'), ('south-id', '50.00')]) {
+        final existing = (await db.recordById(entry.$1))!;
+        await db.updateRecord(
+          id: existing.id,
+          reference: existing.reference,
+          barcodeValue: existing.barcodeValue,
+          values: {
+            ...existing.values,
+            'item_name': 'NG Pattya',
+            'price': entry.$2,
+          },
+        );
+      }
+      await db.upsertHubCatalogue(
+        environment: HubApi.base.toString(),
+        companyId: 'company-a',
+        outletId: 'unauthorized',
+        templateId: 't',
+        items: const [
+          DatabaseHubCatalogueInsert(
+            externalId: 'hidden',
+            record: DatabaseRecordInsert(
+              id: 'hidden',
+              reference: 'hidden',
+              barcodeValue: 'hidden-barcode',
+              values: {'item_name': 'Hidden outlet'},
+            ),
+          ),
+        ],
+      );
+      final scope = container();
+      addTearDown(scope.dispose);
+      await scope.read(hubSignInProvider.future);
+      final auth = scope.read(hubSignInProvider.notifier);
+      await auth.signIn('user', 'password', 'license');
+      auth.selectOutlet('south');
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: scope,
+          child: const MaterialApp(home: Scaffold(body: RecordsPage())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Price: 15.00'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Outlet: North'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Price: 50.00'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Outlet: South'), findsOneWidget);
+      expect(find.text('Other company'), findsNothing);
+      expect(find.text('Staging product'), findsNothing);
+      final repo = await scope.read(productsRepositoryProvider.future);
+      expect((await repo.getById('north-id'))?.values['price'], '15.00');
+      expect((await repo.getById('south-id'))?.values['price'], '50.00');
+      expect(await repo.getById('hidden'), isNull);
+      await auth.signOut();
+      await tester.pumpAndSettle();
+      expect(find.text('NG Pattya'), findsNothing);
+    },
+  );
 
   testWidgets('expired session and direct record detail fail closed', (
     tester,
